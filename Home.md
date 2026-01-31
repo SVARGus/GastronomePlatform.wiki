@@ -25,7 +25,7 @@
 * [[10_API-документация]] — Спецификация внешнего API.
 
 ## 📱 Клиентские приложения (Frontend)
-* [[14_Веб-сайт-(ASP.NET-Core-MVC-Blazor)]] — Документация по веб-интерфейсу (ASP.NET Core MVC/Blazor).
+* [[14_[14_Веб сайт (ASP.NET Core MVC Blazor)](https://github.com/SVARGus/GastronomePlatform/wiki/14_%D0%92%D0%B5%D0%B1-%D1%81%D0%B0%D0%B9%D1%82-(ASP.NET-Core-MVC---Blazor))] — Документация по веб-интерфейсу (ASP.NET Core MVC/Blazor).
 * [[15_Mobile-App-(MAUI)]] — Документация по мобильному приложению.
 * [[16_Desktop-App-(Avalonia)]] — Документация по десктопному приложению.
 
