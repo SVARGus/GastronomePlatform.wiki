@@ -367,7 +367,258 @@ public async Task DeleteOrderAsync(Guid orderId) { ... }
 
 # Инструкция по добавлению нового модуля
 
-Будет создана при реализации первого модуля Auth (Этап 1) и станет шаблоном для всех последующих модулей.
+> **Статус:** Создана при реализации модуля **Auth** (Этап 1). Является эталоном для всех последующих модулей.
+
+## 1. Структура модуля
+
+Каждый модуль состоит из **трёх `.csproj` проектов** и папки контроллеров в WebAPI.
+
+```
+src/Modules/{ModuleName}/
+│
+├── GastronomePlatform.Modules.{ModuleName}.Domain/
+│   ├── Entities/
+│   │   └── {Entity}.cs
+│   ├── ValueObjects/
+│   │   └── {ValueObject}.cs
+│   ├── Events/
+│   │   └── {ModuleName}Events.cs         # доменные события (→ IDomainEvent)
+│   ├── Errors/
+│   │   └── {ModuleName}Errors.cs         # статические Error-константы модуля
+│   ├── Repositories/
+│   │   └── I{Entity}Repository.cs        # интерфейс репозитория (в Domain!)
+│   └── AssemblyReference.cs
+│
+├── GastronomePlatform.Modules.{ModuleName}.Application/
+│   ├── Commands/
+│   │   └── {UseCase}/
+│   │       ├── {UseCase}Command.cs
+│   │       └── {UseCase}CommandHandler.cs
+│   ├── Queries/
+│   │   └── {UseCase}/
+│   │       ├── {UseCase}Query.cs
+│   │       └── {UseCase}QueryHandler.cs
+│   ├── DTOs/
+│   │   └── {ModuleName}Dto.cs
+│   └── AssemblyReference.cs
+│
+└── GastronomePlatform.Modules.{ModuleName}.Infrastructure/
+    ├── Persistence/
+    │   ├── {ModuleName}DbContext.cs       # отдельный DbContext модуля
+    │   ├── Configurations/                # IEntityTypeConfiguration<T>
+    │   │   └── {Entity}Configuration.cs
+    │   └── Migrations/                    # EF Core migrations (auto-generated)
+    ├── Repositories/
+    │   └── {Entity}Repository.cs          # реализация интерфейса из Domain
+    └── Extensions/
+        └── ServiceCollectionExtensions.cs # Add{ModuleName}Module()
+
+# В WebAPI:
+src/GastronomePlatform.WebAPI/
+└── Controllers/
+    └── {ModuleName}/
+        └── {ModuleName}Controller.cs
+```
+
+## 2. Зависимости между проектами
+
+```
+{ModuleName}.Domain         → Common.Domain
+{ModuleName}.Application    → {ModuleName}.Domain
+                            → Common.Application
+{ModuleName}.Infrastructure → {ModuleName}.Application
+                            → Common.Infrastructure
+WebAPI                      → {ModuleName}.Infrastructure
+```
+
+**Запрещено:** Domain → Application, Domain → Infrastructure, Application → Infrastructure.
+
+## 3. Пошаговое создание модуля
+
+### Шаг 1 — Создать три проекта в Visual Studio
+
+В папке `src/Modules/{ModuleName}/` создать три **Class Library (.NET 8)**:
+
+- `GastronomePlatform.Modules.{ModuleName}.Domain`
+- `GastronomePlatform.Modules.{ModuleName}.Application`
+- `GastronomePlatform.Modules.{ModuleName}.Infrastructure`
+
+> ⚠️ **Важно:** после создания каждого проекта Visual Studio автоматически добавляет в `.csproj` блок:
+> ```xml
+> <PropertyGroup>
+>   <TargetFramework>net8.0</TargetFramework>
+>   <ImplicitUsings>enable</ImplicitUsings>
+>   <Nullable>enable</Nullable>
+> </PropertyGroup>
+> ```
+> Этот блок нужно **удалить вручную** — все эти свойства уже унаследованы из `Directory.Build.props` в корне репозитория.
+
+### Шаг 2 — Проставить ссылки между проектами
+
+Через UI Visual Studio или вручную в `.csproj` согласно графу из п. 2. Пример итогового вида:
+
+```xml
+<!-- {ModuleName}.Domain.csproj -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\..\Common\GastronomePlatform.Common.Domain\GastronomePlatform.Common.Domain.csproj" />
+  </ItemGroup>
+</Project>
+
+<!-- {ModuleName}.Application.csproj -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\GastronomePlatform.Modules.{ModuleName}.Domain\GastronomePlatform.Modules.{ModuleName}.Domain.csproj" />
+    <ProjectReference Include="..\..\Common\GastronomePlatform.Common.Application\GastronomePlatform.Common.Application.csproj" />
+  </ItemGroup>
+</Project>
+
+<!-- {ModuleName}.Infrastructure.csproj -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\GastronomePlatform.Modules.{ModuleName}.Application\GastronomePlatform.Modules.{ModuleName}.Application.csproj" />
+    <ProjectReference Include="..\..\Common\GastronomePlatform.Common.Infrastructure\GastronomePlatform.Common.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>
+```
+
+### Шаг 3 — Создать AssemblyReference.cs
+
+Создаётся в **Domain** и **Application**. В Infrastructure **не нужен** — MediatR её не сканирует.
+
+```csharp
+// {ModuleName}.Domain/AssemblyReference.cs
+namespace GastronomePlatform.Modules.{ModuleName}.Domain
+{
+    /// <summary>
+    /// Маркерный класс для ссылки на сборку {ModuleName}.Domain.
+    /// Используется при регистрации MediatR domain event handlers.
+    /// </summary>
+    public static class AssemblyReference { }
+}
+```
+
+```csharp
+// {ModuleName}.Application/AssemblyReference.cs
+namespace GastronomePlatform.Modules.{ModuleName}.Application
+{
+    /// <summary>
+    /// Маркерный класс для ссылки на сборку {ModuleName}.Application.
+    /// Используется при регистрации MediatR command/query handlers.
+    /// </summary>
+    public static class AssemblyReference { }
+}
+```
+
+### Шаг 4 — Создать {ModuleName}Errors.cs в Domain
+
+Файл размещается в `{ModuleName}.Domain/Errors/`. Содержит статические константы доменных ошибок модуля.
+
+```csharp
+// {ModuleName}.Domain/Errors/{ModuleName}Errors.cs
+using GastronomePlatform.Common.Domain.Results;
+
+namespace GastronomePlatform.Modules.{ModuleName}.Domain.Errors
+{
+    /// <summary>
+    /// Доменные ошибки модуля {ModuleName}.
+    /// </summary>
+    public static class {ModuleName}Errors
+    {
+        public static readonly Error NotFound =
+            Error.NotFound("{MODULE}.NOT_FOUND", "Ресурс не найден.");
+
+        public static readonly Error AlreadyExists =
+            Error.Conflict("{MODULE}.ALREADY_EXISTS", "Ресурс уже существует.");
+    }
+}
+```
+
+Формат кода ошибки: `МОДУЛЬ.ЧТО_СЛУЧИЛОСЬ` — всегда UPPER_CASE, без пробелов. Таблица префиксов — см. п. 4.
+
+### Шаг 5 — Создать ServiceCollectionExtensions.cs в Infrastructure
+
+Точка сборки модуля. Регистрирует **все** зависимости модуля, включая MediatR handlers.
+
+```csharp
+// {ModuleName}.Infrastructure/Extensions/ServiceCollectionExtensions.cs
+using GastronomePlatform.Modules.{ModuleName}.Application;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace GastronomePlatform.Modules.{ModuleName}.Infrastructure.Extensions
+{
+    /// <summary>
+    /// Расширения для регистрации модуля {ModuleName} в DI-контейнере.
+    /// Вызывается один раз из WebAPI/Program.cs.
+    /// </summary>
+    public static class ServiceCollectionExtensions
+    {
+        /// <summary>
+        /// Регистрирует все зависимости модуля {ModuleName}.
+        /// </summary>
+        /// <param name="services">Коллекция сервисов DI.</param>
+        /// <param name="configuration">Конфигурация приложения.</param>
+        /// <returns>Коллекция сервисов для цепочки вызовов.</returns>
+        public static IServiceCollection Add{ModuleName}Module(
+            this IServiceCollection services,
+            IConfiguration configuration)
+        {
+            services.AddMediatR(cfg =>
+                cfg.RegisterServicesFromAssembly(
+                    typeof(AssemblyReference).Assembly));
+
+            // TODO: DbContext (схема модуля)
+            // TODO: Repositories
+            // TODO: Специфичные сервисы модуля
+
+            return services;
+        }
+    }
+}
+```
+
+> ⚠️ **Правило:** MediatR handlers модуля регистрируются **здесь**, а не в `Program.cs`. `Program.cs` только вызывает `Add{ModuleName}Module()`.
+
+### Шаг 6 — Подключить модуль в WebAPI/Program.cs
+
+```csharp
+// В секции регистрации модулей:
+builder.Services.Add{ModuleName}Module(builder.Configuration);
+```
+
+### Шаг 7 — Пересобрать solution
+
+```powershell
+dotnet build
+```
+
+Все проекты должны собраться без ошибок и предупреждений.
+
+---
+
+## 4. Правила именования ошибок
+
+| Модуль | Префикс | Пример |
+|--------|---------|--------|
+| Auth | `AUTH.` | `AUTH.INVALID_CREDENTIALS` |
+| Users | `USERS.` | `USERS.NOT_FOUND` |
+| Dishes | `DISHES.` | `DISHES.NOT_FOUND` |
+| Media | `MEDIA.` | `MEDIA.UPLOAD_FAILED` |
+| Subscriptions | `SUBS.` | `SUBS.PLAN_NOT_FOUND` |
+| Notifications | `NOTIFY.` | `NOTIFY.SEND_FAILED` |
+| Social | `SOCIAL.` | `SOCIAL.COMMENT_NOT_FOUND` |
+| Orders | `ORDERS.` | `ORDERS.INVALID_STATE` |
+
+---
+
+## 5. Что НЕ делать
+
+- ❌ Не регистрировать MediatR-сборки модуля в `Program.cs` — только через `Add{ModuleName}Module()`
+- ❌ Не создавать `AssemblyReference.cs` в Infrastructure — MediatR её не сканирует
+- ❌ Не оставлять `<TargetFramework>` и другие общие свойства в `.csproj` после создания проекта
+- ❌ Не ссылаться из Domain на Application или Infrastructure
+- ❌ Не оставлять пустые теги XML-документации (`<returns></returns>`)
 
 ---
 
