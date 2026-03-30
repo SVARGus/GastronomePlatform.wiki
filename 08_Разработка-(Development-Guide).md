@@ -280,8 +280,24 @@ public DishService(IRepository repository)
 
 ```csharp
 public static readonly string DefaultName;
-private static async Task<Result> ExecuteAsync();
+private static async Task<r> ExecuteAsync();
 protected internal override void OnCreated();
+```
+
+> ⚠️ **Исключение для интерфейсов:** члены интерфейса всегда публичны по определению языка C#. В `.editorconfig` установлено `dotnet_style_require_accessibility_modifiers = for_non_interface_members` — модификатор доступа для членов интерфейса **не указывается**.
+
+```csharp
+// Правильно — без модификатора в интерфейсе:
+public interface IUserRepository
+{
+    Task<bool> ExistsByEmailAsync(string email, CancellationToken ct = default);
+}
+
+// Неправильно — избыточный public:
+public interface IUserRepository
+{
+    public Task<bool> ExistsByEmailAsync(string email, CancellationToken ct = default);
+}
 ```
 
 ## 6. Квалификация this
@@ -355,7 +371,24 @@ public async Task<Result<DishDto>> GetDishAsync(Guid id) { ... }
 public async Task DeleteOrderAsync(Guid orderId) { ... }
 ```
 
-## 11. Уровни серьёзности в .editorconfig
+## 11. Временные метки — DateTimeOffset
+
+**Во всём проекте используется `DateTimeOffset` вместо `DateTime`** для всех полей хранящих момент времени (`CreatedAt`, `ExpiresAt`, `RevokedAt`, `OccurredOn` и т.д.).
+
+`DateTimeOffset` всегда несёт смещение вместе со значением — невозможно случайно смешать UTC и Local. В PostgreSQL соответствует типу `timestamp with time zone` (`timestamptz`), который хранит значение в UTC.
+
+```csharp
+// Правильно:
+public DateTimeOffset CreatedAt { get; set; }
+public DateTimeOffset? RevokedAt { get; set; }
+
+// Неправильно:
+public DateTime CreatedAt { get; set; }
+```
+
+> **Исключение:** библиотека `System.IdentityModel.Tokens.Jwt` принимает `DateTime` в параметре `expires` — это вынужденное использование `DateTime.UtcNow` только в `JwtService`.
+
+## 12. Уровни серьёзности в .editorconfig
 
 | Уровень | Правила |
 |---------|---------|
@@ -390,6 +423,8 @@ src/Modules/{ModuleName}/
 │   └── AssemblyReference.cs
 │
 ├── GastronomePlatform.Modules.{ModuleName}.Application/
+│   ├── Abstractions/
+│   │   └── I{Service}.cs                 # интерфейсы сервисов модуля (JWT, Email и т.д.)
 │   ├── Commands/
 │   │   └── {UseCase}/
 │   │       ├── {UseCase}Command.cs
@@ -419,6 +454,13 @@ src/GastronomePlatform.WebAPI/
     └── {ModuleName}/
         └── {ModuleName}Controller.cs
 ```
+
+### Разделение Abstractions и Repositories
+
+| Папка | Что хранится | Пример |
+|-------|-------------|--------|
+| `Domain/Repositories/` | Интерфейсы доступа к данным | `IRefreshTokenRepository` |
+| `Application/Abstractions/` | Интерфейсы сервисов | `IJwtService`, `IEmailService` |
 
 ## 2. Зависимости между проектами
 
@@ -512,8 +554,6 @@ namespace GastronomePlatform.Modules.{ModuleName}.Application
 
 ### Шаг 4 — Создать {ModuleName}Errors.cs в Domain
 
-Файл размещается в `{ModuleName}.Domain/Errors/`. Содержит статические константы доменных ошибок модуля.
-
 ```csharp
 // {ModuleName}.Domain/Errors/{ModuleName}Errors.cs
 using GastronomePlatform.Common.Domain.Results;
@@ -537,8 +577,6 @@ namespace GastronomePlatform.Modules.{ModuleName}.Domain.Errors
 Формат кода ошибки: `МОДУЛЬ.ЧТО_СЛУЧИЛОСЬ` — всегда UPPER_CASE, без пробелов. Таблица префиксов — см. п. 4.
 
 ### Шаг 5 — Создать ServiceCollectionExtensions.cs в Infrastructure
-
-Точка сборки модуля. Регистрирует **все** зависимости модуля, включая MediatR handlers.
 
 ```csharp
 // {ModuleName}.Infrastructure/Extensions/ServiceCollectionExtensions.cs
@@ -619,6 +657,49 @@ dotnet build
 - ❌ Не оставлять `<TargetFramework>` и другие общие свойства в `.csproj` после создания проекта
 - ❌ Не ссылаться из Domain на Application или Infrastructure
 - ❌ Не оставлять пустые теги XML-документации (`<returns></returns>`)
+- ❌ Не указывать `public` у членов интерфейса — это избыточно и нарушает `.editorconfig`
+- ❌ Не использовать `DateTime` для временных меток — только `DateTimeOffset`
+
+---
+
+# Архитектурные решения (Этап 1)
+
+## Константы ролей — PlatformRoles в Common.Domain
+
+Константы ролей пользователей (`PlatformRoles`) размещены в `Common.Domain/Constants/` — не в модуле Auth.
+
+**Обоснование:** роли используются во всех модулях где есть авторизация. Размещение в конкретном модуле создало бы зависимость других модулей от Auth.
+
+**Путь эволюции при переходе к микросервисам:** каждый сервис определяет нужные ему роли **локально**. Это осознанное дублирование — сервисы независимы и могут по-разному эволюционировать. NuGet-пакет для внутреннего использования одной команды является избыточным: при изменении константы всё равно требуется обновление каждого сервиса, версионирование через NuGet не даёт реального преимущества.
+
+```
+Монолит сейчас:
+Common.Domain/Constants/PlatformRoles.cs  ← единая точка
+
+Микросервисы потом:
+Auth Service:   private const string ROLE_ADMIN = "Admin";  ← локально
+Orders Service: private const string ROLE_ADMIN = "Admin";  ← дублирование намеренное
+```
+
+## Очистка устаревших refresh-токенов
+
+**Сейчас (Этап 1):** при каждом `Login` удаляются неактивные токены пользователя через `DeleteInactiveByUserIdAsync`. Просто, без дополнительной инфраструктуры.
+
+**Этап 8 (продакшен):** добавить фоновую задачу через `IHostedService` которая периодически удаляет истёкшие и отозванные токены всех пользователей. Предотвращает накопление мусора при больших объёмах данных.
+
+## Открытый вопрос — смена email и телефона пользователя
+
+> **Решить при реализации модуля Users.**
+
+Email и телефон хранятся в `AspNetUsers` (зона Auth) и используются как логин — проверку уникальности нельзя дублировать в Users. При смене этих данных потребуется межмодульное взаимодействие.
+
+**Три варианта на обсуждение:**
+
+| Вариант | Описание | Плюсы | Минусы |
+|---------|----------|-------|--------|
+| **1 — Событие** | Users публикует `EmailChangeRequestedEvent`, Auth проверяет и отвечает | Полная изоляция модулей | Усложняет простую операцию, асинхронность |
+| **2 — Контракт Auth.Domain** | Auth экспортирует `IAuthUserService` в Domain, Users использует его | Просто, синхронно, нет дублирования | Users знает об Auth (слабая зависимость) |
+| **3 — Shared Kernel** | Общие контракты в `Common.Domain` | Нет зависимостей между модулями | Common разрастается бизнес-логикой |
 
 ---
 
