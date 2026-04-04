@@ -4,9 +4,12 @@
 
 - **Статус:** Актуально. Стиль кода кодифицирован в `.editorconfig`.
 
+
 ---
 
 # Branching Strategy (стратегия ветвления)
+
+> **Последнее обновление:** 2026-04-04
 
 ## Общие принципы
 
@@ -440,6 +443,7 @@ src/Modules/{ModuleName}/
 └── GastronomePlatform.Modules.{ModuleName}.Infrastructure/
     ├── Persistence/
     │   ├── {ModuleName}DbContext.cs       # отдельный DbContext модуля
+    │   ├── {ModuleName}DbContextFactory   # Фабрика для работы EF Core CLI инструментов
     │   ├── Configurations/                # IEntityTypeConfiguration<T>
     │   │   └── {Entity}Configuration.cs
     │   └── Migrations/                    # EF Core migrations (auto-generated)
@@ -618,14 +622,93 @@ namespace GastronomePlatform.Modules.{ModuleName}.Infrastructure.Extensions
 
 > ⚠️ **Правило:** MediatR handlers модуля регистрируются **здесь**, а не в `Program.cs`. `Program.cs` только вызывает `Add{ModuleName}Module()`.
 
-### Шаг 6 — Подключить модуль в WebAPI/Program.cs
+### Шаг 6 — Создать {ModuleName}DbContextFactory в Infrastructure
+
+Фабрика нужна для работы EF Core CLI инструментов (`dotnet ef migrations add`, `dotnet ef database update`). При запуске приложения **не используется** — только CLI.
+
+```csharp
+// {ModuleName}.Infrastructure/Persistence/{ModuleName}DbContextFactory.cs
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Design;
+using Microsoft.Extensions.Configuration;
+
+namespace GastronomePlatform.Modules.{ModuleName}.Infrastructure.Persistence
+{
+    /// <summary>
+    /// Фабрика DbContext для EF Core CLI.
+    /// При запуске приложения не используется — только для dotnet ef.
+    /// </summary>
+    public sealed class {ModuleName}DbContextFactory
+        : IDesignTimeDbContextFactory<{ModuleName}DbContext>
+    {
+        public {ModuleName}DbContext CreateDbContext(string[] args)
+        {
+            // При dotnet ef --startup-project текущая директория = папка WebAPI
+            string basePath = Directory.GetCurrentDirectory();
+
+            IConfigurationRoot configuration = new ConfigurationBuilder()
+                .SetBasePath(basePath)
+                .AddJsonFile("appsettings.json", optional: false)
+                .AddJsonFile("appsettings.Development.json", optional: true)
+                .AddEnvironmentVariables()
+                .Build();
+
+            string connectionString = configuration.GetConnectionString("Database")
+                ?? throw new InvalidOperationException(
+                    "Строка подключения 'Database' не найдена.");
+
+            DbContextOptionsBuilder<{ModuleName}DbContext> optionsBuilder = new();
+            optionsBuilder.UseNpgsql(connectionString);
+
+            return new {ModuleName}DbContext(optionsBuilder.Options);
+        }
+    }
+}
+```
+
+> ⚠️ **Важно:** `Microsoft.EntityFrameworkCore.Design` должен быть добавлен и в `{ModuleName}.Infrastructure.csproj` и в `WebAPI.csproj` (со специальными атрибутами `<PrivateAssets>all</PrivateAssets>`).
+
+### Шаг 7 — Создать контроллер в WebAPI
+
+```csharp
+// WebAPI/Controllers/{ModuleName}/{ModuleName}Controller.cs
+[ApiController]
+[Route("api/{modulename}")]
+public sealed class {ModuleName}Controller : ApiController
+{
+    public {ModuleName}Controller(ISender sender) : base(sender) { }
+
+    // Методы эндпоинтов...
+}
+```
+
+Контроллер наследуется от `ApiController` (базовый класс в WebAPI) — получает `ISender` и `MapResult()` бесплатно.
+
+### Шаг 8 — Подключить модуль в WebAPI/Program.cs
 
 ```csharp
 // В секции регистрации модулей:
 builder.Services.Add{ModuleName}Module(builder.Configuration);
 ```
 
-### Шаг 7 — Пересобрать solution
+### Шаг 9 — Создать и применить миграцию
+
+Из корня репозитория:
+
+```powershell
+# Создать миграцию
+dotnet ef migrations add Initial{ModuleName}Schema `
+  --project src/Modules/{ModuleName}/GastronomePlatform.Modules.{ModuleName}.Infrastructure `
+  --startup-project src/GastronomePlatform.WebAPI `
+  --output-dir Persistence/Migrations
+
+# Применить миграцию
+dotnet ef database update `
+  --project src/Modules/{ModuleName}/GastronomePlatform.Modules.{ModuleName}.Infrastructure `
+  --startup-project src/GastronomePlatform.WebAPI
+```
+
+### Шаг 10 — Пересобрать solution
 
 ```powershell
 dotnet build
@@ -686,6 +769,26 @@ Orders Service: private const string ROLE_ADMIN = "Admin";  ← дублиров
 **Сейчас (Этап 1):** при каждом `Login` удаляются неактивные токены пользователя через `DeleteInactiveByUserIdAsync`. Просто, без дополнительной инфраструктуры.
 
 **Этап 8 (продакшен):** добавить фоновую задачу через `IHostedService` которая периодически удаляет истёкшие и отозванные токены всех пользователей. Предотвращает накопление мусора при больших объёмах данных.
+
+## Защита от брутфорса — двухуровневый подход
+
+### Уровень 1 — Identity Lockout (реализован в Этапе 1)
+
+Настроен в `AddAuthModule()` через `IdentityOptions`:
+
+```csharp
+options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
+options.Lockout.MaxFailedAccessAttempts = 5;
+options.Lockout.AllowedForNewUsers = true;
+```
+
+> ⚠️ **Незавершено:** для корректной работы локаута необходимо вызывать `_userManager.AccessFailedAsync(user)` при неверном пароле в `UserRepository.CheckPasswordAsync`. Без этого счётчик не увеличивается.
+
+### Уровень 2 — HTTP Rate Limiting (планируется после Users)
+
+ASP.NET Core Rate Limiting middleware ограничивает количество запросов к эндпоинту за период времени на уровне HTTP — до бизнес-логики. Пример: не более 5 попыток логина в минуту с одного IP.
+
+Реализуется через `builder.Services.AddRateLimiter()` и атрибут `[EnableRateLimiting("policy")]` на контроллере. Будет добавлен после модуля Users.
 
 ## Открытый вопрос — смена email и телефона пользователя
 
