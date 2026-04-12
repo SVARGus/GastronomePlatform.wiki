@@ -4,12 +4,11 @@
 
 - **Статус:** Актуально. Стиль кода кодифицирован в `.editorconfig`.
 
-
 ---
 
 # Branching Strategy (стратегия ветвления)
 
-> **Последнее обновление:** 2026-04-04
+> **Последнее обновление:** 2026-04-12
 
 ## Общие принципы
 
@@ -399,6 +398,95 @@ public DateTime CreatedAt { get; set; }
 | **suggestion** | var стиль, expression body, target-typed new, XML-документация |
 | **none** | Правила, не применимые на текущем этапе |
 
+
+## 13. Структура файла C# (#region)
+
+Регионы группируют членов класса по смыслу. Порядок строго фиксированный — «читать как книгу»:
+
+| № | Регион | Что содержит | Применяется |
+|---|--------|-------------|------------|
+| 1 | `#region Properties` | Все `public` и `protected` свойства | Entity, AggregateRoot, ValueObject, Settings |
+| 2 | `#region Constructors` | EF Core конструктор → параметрический | Entity, AggregateRoot, ValueObject |
+| 3 | `#region Factory Methods` | `public static Create(...)` и аналоги | Entity, AggregateRoot, Error, Result |
+| 4 | `#region Update Methods` | Публичные методы изменения состояния | Entity, AggregateRoot |
+| 5 | `#region Domain Methods` | Бизнес-логика не связанная с обновлением полей | Entity, AggregateRoot с правилами |
+| 6 | `#region Equality Members` | `Equals`, `GetHashCode`, операторы | Только в `Entity<TId>` |
+
+**Специализированные регионы** (после стандартных, только в конкретных классах):
+
+| Регион | Где используется |
+|--------|----------------|
+| `#region Auth Mirror Methods` | `UserProfile` — методы синхронизации зеркальных данных из Auth |
+| `#region Operators` | `Entity<TId>` — операторы `==` и `!=` |
+| `#region Existence Checks` | Интерфейсы с группой проверок (например `IAuthUserService`) |
+| `#region Credential Changes` | Интерфейсы с группой изменений учётных данных |
+| `#region Request Models` | Контроллеры — вложенные Request record'ы |
+| `#region GET Endpoints` | Контроллеры — GET методы |
+| `#region PUT Endpoints` | Контроллеры — PUT методы |
+| `#region POST Endpoints` | Контроллеры — POST методы |
+
+**Правила применения:**
+- Регион создаётся если в нём **более одного** члена — одиночный метод не требует региона
+- Если класс маленький (до 5 членов) — регионы не нужны (`AssemblyReference`, простые DTO)
+- `async` **не выделяется** в отдельный регион — это деталь реализации, не смысловая группа
+
+## 14. Валидация через FluentValidation + MediatR Pipeline Behavior
+
+Валидация реализуется через `IPipelineBehavior<TRequest, TResponse>` — перехватчик который запускается автоматически **до** вызова любого Handler'а. Не нужно вызывать валидацию вручную.
+
+**Цепочка вызовов:**
+```
+HTTP Request
+    ↓
+Controller (маппинг Request → Command)
+    ↓
+MediatR Pipeline
+    ├── ValidationBehavior         ← перехватывает ВСЕ команды и запросы
+    │   ├── если валидатор не найден → пропускает, идёт дальше
+    │   ├── если валидация прошла → идёт дальше
+    │   └── если ошибки → Result.Failure(ErrorType.Validation), Handler НЕ вызывается
+    ↓
+CommandHandler / QueryHandler
+    ↓
+HTTP Response: 204 / 200 / 400 / 404
+```
+
+**Что нужно реализовать (после модуля Users):**
+
+1. `Common.Application/Behaviors/ValidationBehavior.cs` — реализует `IPipelineBehavior<TRequest, TResponse>`
+2. Валидаторы в каждом модуле (`Application` слой), рядом с командой:
+```
+Commands/UpdatePersonalInfo/
+    ├── UpdatePersonalInfoCommand.cs
+    ├── UpdatePersonalInfoCommandHandler.cs
+    └── UpdatePersonalInfoCommandValidator.cs   ← здесь
+```
+3. Регистрация в DI — `AddValidatorsFromAssembly()` в каждом `Add{ModuleName}Module()`
+
+**Пример валидатора:**
+```csharp
+public sealed class UpdatePersonalInfoCommandValidator
+    : AbstractValidator<UpdatePersonalInfoCommand>
+{
+    public UpdatePersonalInfoCommandValidator()
+    {
+        RuleFor(x => x.UserId).NotEmpty();
+        RuleFor(x => x.FirstName).MaximumLength(100).When(x => x.FirstName is not null);
+        RuleFor(x => x.LastName).MaximumLength(100).When(x => x.LastName is not null);
+        RuleFor(x => x.Bio).MaximumLength(2000).When(x => x.Bio is not null);
+    }
+}
+```
+
+**NuGet пакеты:**
+- `FluentValidation` — в каждый `*.Application` проект
+- `FluentValidation.DependencyInjectionExtensions` — в каждый `*.Infrastructure` проект
+
+**Три уровня валидации:**
+- **Controller/Pipeline** — длина строк, обязательность, формат (FluentValidation)
+- **Domain** — бизнес-инварианты в методах сущности
+- **БД** — ограничения схемы как последняя линия защиты от багов
+
 ---
 
 # Инструкция по добавлению нового модуля
@@ -438,12 +526,13 @@ src/Modules/{ModuleName}/
 │   │       └── {UseCase}QueryHandler.cs
 │   ├── DTOs/
 │   │   └── {ModuleName}Dto.cs
+│   ├── EventHandlers/                    # только если модуль подписан на события других модулей
+│   │   └── {EventName}Handler.cs         # именование: {EventName}Handler, не EventHandler
 │   └── AssemblyReference.cs
 │
 └── GastronomePlatform.Modules.{ModuleName}.Infrastructure/
     ├── Persistence/
     │   ├── {ModuleName}DbContext.cs       # отдельный DbContext модуля
-    │   ├── {ModuleName}DbContextFactory   # Фабрика для работы EF Core CLI инструментов
     │   ├── Configurations/                # IEntityTypeConfiguration<T>
     │   │   └── {Entity}Configuration.cs
     │   └── Migrations/                    # EF Core migrations (auto-generated)
@@ -686,6 +775,8 @@ public sealed class {ModuleName}Controller : ApiController
 
 ### Шаг 8 — Подключить модуль в WebAPI/Program.cs
 
+> ⚠️ **Важно:** перед добавлением вызова `Add{ModuleName}Module()` убедись что `WebAPI.csproj` содержит `<ProjectReference>` на `{ModuleName}.Infrastructure`. Без этого компилятор не найдёт метод расширения.
+
 ```csharp
 // В секции регистрации модулей:
 builder.Services.Add{ModuleName}Module(builder.Configuration);
@@ -693,19 +784,21 @@ builder.Services.Add{ModuleName}Module(builder.Configuration);
 
 ### Шаг 9 — Создать и применить миграцию
 
-Из корня репозитория:
+Из корня репозитория. При наличии нескольких DbContext в solution — обязателен флаг `--context`:
 
 ```powershell
 # Создать миграцию
 dotnet ef migrations add Initial{ModuleName}Schema `
   --project src/Modules/{ModuleName}/GastronomePlatform.Modules.{ModuleName}.Infrastructure `
   --startup-project src/GastronomePlatform.WebAPI `
-  --output-dir Persistence/Migrations
+  --output-dir Persistence/Migrations `
+  --context {ModuleName}DbContext        # обязательно при нескольких DbContext в solution
 
 # Применить миграцию
 dotnet ef database update `
   --project src/Modules/{ModuleName}/GastronomePlatform.Modules.{ModuleName}.Infrastructure `
-  --startup-project src/GastronomePlatform.WebAPI
+  --startup-project src/GastronomePlatform.WebAPI `
+  --context {ModuleName}DbContext        # обязательно при нескольких DbContext в solution
 ```
 
 ### Шаг 10 — Пересобрать solution
@@ -742,6 +835,7 @@ dotnet build
 - ❌ Не оставлять пустые теги XML-документации (`<returns></returns>`)
 - ❌ Не указывать `public` у членов интерфейса — это избыточно и нарушает `.editorconfig`
 - ❌ Не использовать `DateTime` для временных меток — только `DateTimeOffset`
+- ❌ Не использовать init-свойства в record классах — только positional параметры (исключение: кастомные атрибуты на свойствах)
 
 ---
 
@@ -790,19 +884,107 @@ ASP.NET Core Rate Limiting middleware ограничивает количест�
 
 Реализуется через `builder.Services.AddRateLimiter()` и атрибут `[EnableRateLimiting("policy")]` на контроллере. Будет добавлен после модуля Users.
 
-## Открытый вопрос — смена email и телефона пользователя
+## Решение — смена email, телефона и никнейма пользователя
 
-> **Решить при реализации модуля Users.**
+**Выбран Вариант 2 — публичный контракт `IAuthUserService` в `Auth.Domain/Contracts/`.**
 
-Email и телефон хранятся в `AspNetUsers` (зона Auth) и используются как логин — проверку уникальности нельзя дублировать в Users. При смене этих данных потребуется межмодульное взаимодействие.
+Email, телефон и никнейм хранятся в `auth.AspNetUsers` и используются как логин. При смене этих данных из Users необходима координация с Auth — проверка уникальности и фактическое изменение.
 
-**Три варианта на обсуждение:**
+**Схема взаимодействия:**
+```
+Пользователь меняет email
+    → ChangeEmailCommandHandler (Users)
+    → IAuthUserService.ChangeEmailAsync() — проверка уникальности + изменение в Auth
+    → если успех → profile.UpdateAuthMirrorData() — синхронизация в Users
+    → SaveChangesAsync()
+```
 
-| Вариант | Описание | Плюсы | Минусы |
-|---------|----------|-------|--------|
-| **1 — Событие** | Users публикует `EmailChangeRequestedEvent`, Auth проверяет и отвечает | Полная изоляция модулей | Усложняет простую операцию, асинхронность |
-| **2 — Контракт Auth.Domain** | Auth экспортирует `IAuthUserService` в Domain, Users использует его | Просто, синхронно, нет дублирования | Users знает об Auth (слабая зависимость) |
-| **3 — Shared Kernel** | Общие контракты в `Common.Domain` | Нет зависимостей между модулями | Common разрастается бизнес-логикой |
+**Зависимость:** `Users.Domain → Auth.Domain` (только интерфейс, не реализация).
+
+**При переходе Auth в микросервис:** `AuthUserService` (in-process) заменяется на `AuthHttpClient` — изменение только в `ServiceCollectionExtensions`, код Users не трогается. Подробнее — в `docs/_private/notes/notes_auth_intermodule_interaction.md`.
+
+## UserProfile — архитектурные решения
+
+### Одна таблица UserProfiles
+
+NULL-поля в PostgreSQL хранятся через null bitmap и не занимают значительного места (~150-200 байт пустая запись). При 100 000 пользователей — ~20 МБ. Разделение на `UserProfile + UserProfileExtended` — при необходимости на Этапе 8.
+
+### Entity vs AggregateRoot
+
+Сейчас `UserProfile : Entity<Guid>` — доменных событий не требуется. На Этапе 5 при добавлении уведомлений и социальных функций — одна строка:
+```csharp
+// Этап 1:
+public sealed class UserProfile : Entity<Guid>
+// Этап 5:
+public sealed class UserProfile : AggregateRoot<Guid>  // ← одна строка изменения
+```
+
+### Отложенные поля (добавить при необходимости)
+
+**Этап 5 (Notifications + Social):**
+- `UserSocialLinks` — отдельная таблица `users.UserSocialLinks` (Id, UserId, Network enum, Url)
+- `FollowersCount`, `FollowingCount` — вычисляются из `users.UserFollowers`, не хранятся в профиле
+
+**Этап 6 (Orders):**
+- `BusinessProfile` — отдельная сущность (UserId, INN, BusinessName, LegalAddress, BankDetails). Только для ролей CHEF и RESTAURANT.
+
+## Domain Events vs Integration Events
+
+**Domain Event** — внутреннее событие монолита, передаётся через MediatR (in-process):
+```csharp
+// Auth.Domain/Events/UserRegisteredEvent.cs : IDomainEvent
+// Обрабатывается внутри того же процесса через INotificationHandler<T>
+```
+
+**Integration Event** — публичный контракт между сервисами, передаётся через RabbitMQ:
+```csharp
+// Common.Domain/IntegrationEvents/UserRegisteredIntegrationEvent.cs
+// Публикуется в RabbitMQ, подписчик — отдельный сервис
+```
+
+**Текущее состояние:** `UserRegisteredEvent` — Domain Event в `Auth.Domain`. `Users.Domain` зависит от `Auth.Domain` — допустимое исключение для монолита.
+
+**При выделении Auth в микросервис:**
+1. Создать `UserRegisteredIntegrationEvent` в `Common.Domain/IntegrationEvents/`
+2. Auth публикует IntegrationEvent в RabbitMQ
+3. Users подписывается через RabbitMQ Consumer
+4. Убрать `Users.Domain → Auth.Domain` зависимость
+5. `UserRegisteredEventHandler` меняет тип события — логика не меняется
+
+## Outbox Pattern — гарантия доставки событий
+
+**Проблема:** Auth и Users используют разные DbContext. При падении `UserRegisteredEventHandler` — запись в `auth.AspNetUsers` уже создана, профиль в `users.UserProfiles` — нет.
+
+**Текущее решение (Этап 1):** принимаем риск — единая БД, вероятность минимальна. Idempotency в `UserRegisteredEventHandler` защищает от дублей.
+
+**Правильное решение (Этап 8):** Outbox Pattern — событие сохраняется в `auth.OutboxMessages` в той же транзакции что и `auth.AspNetUsers`. Фоновый `IHostedService` читает и публикует события. Библиотеки: MassTransit Outbox, Wolverine.
+
+## Record классы — стиль positional параметров
+
+Все record классы (события, команды, запросы, DTO) используют **positional параметры**:
+```csharp
+// Правильно — positional record:
+public sealed record UserRegisteredEvent(
+    Guid UserId,
+    string Email,
+    string UserName,
+    string? PhoneNumber) : IDomainEvent
+{
+    public Guid EventId { get; } = Guid.NewGuid();    // не входные данные — отдельно
+    public DateTimeOffset OccurredOn { get; } = DateTimeOffset.UtcNow;
+}
+
+// Неправильно — init-свойства (избегать):
+public sealed record UserRegisteredEvent : IDomainEvent
+{
+    public Guid UserId { get; init; }
+    public string Email { get; init; } = string.Empty;  // многословно
+}
+```
+
+`init`-свойства допустимы только при наличии кастомных атрибутов на свойствах.
+
+**Рефакторинг:** `Auth.Domain/Events/UserRegisteredEvent.cs` и `Auth.Domain/Entities/AuthUserInfo.cs` написаны в старом стиле. Привести к positional record отдельным коммитом `style/refactor-record-style` после Этапа 1.
 
 ---
 

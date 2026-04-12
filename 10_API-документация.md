@@ -2,261 +2,462 @@
 
 - **Содержание:** Спецификация в формате **OpenAPI (Swagger)**, описание конечных точек (endpoints), модели запросов/ответов, примеры, коды ошибок, аутентификация.
 
-- **План:** Настроить автоматическую генерацию **Swagger UI** в проекте и добавить сюда ссылку.
+- **Статус:** В разработке 🚧 — Auth и Users реализованы, остальные модули в очереди.
 
-**Статус:** Черновик ⚠️
-
-_Раздел находится в активной разработке. Здесь описаны базовые принципы и форматы API. Полная спецификация **OpenAPI (Swagger)** будет добавлена после реализации основных эндпоинтов._
+---
 
 ## 🎯 Общие принципы проектирования API
-**API GastronomePlatform** спроектирован в соответствии с принципами **REST** и лучшими практиками безопасности:
+
+**API GastronomePlatform** спроектирован в соответствии с принципами **REST**:
+
 | Принцип | Описание |
-| -- | -- |
-| **RESTful** | Использование HTTP методов (GET, POST, PUT, DELETE) и статус-кодов |
-| **Stateless** | Сервер не хранит состояние сессии (кроме кеша). Вся информация о клиенте передаётся в каждом запросе |
-| **Resource-oriented** | URL отражают сущности: `/api/users`, `/api/dishes`, `/api/orders` |
-| **HTTPS only** | Все запросы только по защищённому протоколу |
-| **Versioning** | API версионируется через URL: `/api/v1/dishes` |
+|---------|---------|
+| **RESTful** | HTTP методы (GET, POST, PUT, DELETE) и стандартные статус-коды |
+| **Stateless** | Сервер не хранит состояние сессии. Вся информация о клиенте передаётся в каждом запросе через JWT |
+| **Resource-oriented** | URL отражают сущности: `/api/users`, `/api/dishes`, `/api/orders` |
 | **Content-Type** | Все запросы и ответы в формате JSON (`application/json`) |
+| **HTTPS only** | В продакшене все запросы только по защищённому протоколу |
+
+> ⚠️ **Версионирование:** в текущей реализации версия в URL отсутствует (`/api/auth`, не `/api/v1/auth`). Версионирование будет добавлено при необходимости на Этапе 8.
+
+---
 
 ## 🔐 Аутентификация и авторизация
-**JWT (JSON Web Token)**
-API использует **JWT-токены** для аутентификации. Токен передаётся в заголовке `Authorization`:
-```text
-Authorization: Bearer <token>
+
+### JWT (JSON Web Token)
+
+API использует **JWT Bearer** аутентификацию. Токен передаётся в заголовке:
+
+```
+Authorization: Bearer <access_token>
 ```
 
-**Получение токена**
-```text
-POST /api/v1/auth/login
-{
-  "email": "user@example.com",
-  "password": "********"
-}
-```
+**Параметры токена:**
+- Алгоритм: HMAC-SHA256
+- Срок жизни access token: 15 минут
+- Срок жизни refresh token: 30 дней
+- `ClockSkew = TimeSpan.Zero` — допуска на расхождение времени нет
 
-**Успешный ответ (200 OK):**
+### Роли пользователей
+
+| Роль | Доступ |
+|------|--------|
+| **Guest** (анонимный) | Только публичные эндпоинты (`GET /api/users/{id}`, каталог блюд) |
+| **User** | + управление профилем, комментарии |
+| **Premium** | + полные рецепты, калькулятор ингредиентов |
+| **Chef** | + бизнес-профиль, приём заказов |
+| **Restaurant** | + управление меню ресторана |
+| **Admin** | + модерация, управление пользователями |
+
+---
+
+## 📦 Форматы ответов API
+
+### Успешный ответ с данными (200 OK)
+
+Данные возвращаются **напрямую** в теле ответа без обёрточного объекта:
+
 ```json
 {
-  "success": true,
-  "data": {
-    "accessToken": "eyJhbGciOiJIUzI1NiIs...",
-    "refreshToken": "d5f1e8a2-3c7b-4f9d-8a1e-6b2c3d4e5f6a",
-    "expiresIn": 3600,
-    "tokenType": "Bearer"
-  },
-  "requestId": "0HMTQ3V7GQH6G:00000001"
+  "userId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+  "email": "user@example.com",
+  "userName": "john_doe",
+  "firstName": "Иван",
+  "createdAt": "2026-03-01T10:00:00+00:00"
 }
 ```
 
-**Refresh токен**
-```text
-POST /api/v1/auth/refresh
+### Успешный ответ без данных (204 No Content)
+
+Операции изменения (`PUT`, `POST` без создания ресурса) возвращают `204 No Content` с пустым телом.
+
+### Ответ с ошибкой — Problem Details (RFC 7807)
+
+```json
+{
+  "type": "https://tools.ietf.org/html/rfc7231",
+  "title": "Профиль пользователя не найден.",
+  "status": 404,
+  "detail": "Профиль пользователя не найден.",
+  "instance": "/api/users/me",
+  "traceId": "0HMTQ3V7GQH6G:00000001"
+}
+```
+
+| Поле | Описание |
+|------|---------|
+| `type` | URI с описанием типа ошибки |
+| `title` | Краткое описание ошибки |
+| `status` | HTTP статус-код |
+| `detail` | Детальное описание (из доменной ошибки) |
+| `instance` | Путь запроса |
+| `traceId` | CorrelationId для отладки (из заголовка `X-Correlation-ID`) |
+
+---
+
+## 🆔 Correlation ID
+
+Каждый запрос получает уникальный идентификатор для трассировки:
+
+```
+X-Correlation-ID: <uuid>
+```
+
+Клиент может передать свой ID — иначе сервер генерирует автоматически. ID пробрасывается во все логи и возвращается в заголовке ответа.
+
+---
+
+## HTTP статус-коды
+
+| Код | Ситуация |
+|-----|---------|
+| **200 OK** | Запрос выполнен, данные в теле |
+| **204 No Content** | Запрос выполнен, данных нет |
+| **400 Bad Request** | Ошибка валидации или бизнес-правила |
+| **401 Unauthorized** | Токен отсутствует, истёк или невалиден |
+| **403 Forbidden** | Недостаточно прав |
+| **404 Not Found** | Ресурс не найден |
+| **409 Conflict** | Конфликт (email/username уже занят) |
+| **500 Internal Server Error** | Необработанное исключение |
+
+---
+
+## 🔢 Коды ошибок
+
+Формат: `МОДУЛЬ.ЧТО_СЛУЧИЛОСЬ` (всегда UPPER_CASE).
+
+### Модуль Auth
+
+| Код | Описание |
+|-----|---------|
+| `AUTH.INVALID_CREDENTIALS` | Неверный логин или пароль |
+| `AUTH.EMAIL_ALREADY_TAKEN` | Email уже используется |
+| `AUTH.USERNAME_ALREADY_TAKEN` | Никнейм уже используется |
+| `AUTH.PHONE_ALREADY_TAKEN` | Телефон уже используется |
+| `AUTH.USER_NOT_FOUND` | Пользователь не найден |
+| `AUTH.TOKEN_EXPIRED` | Refresh token истёк |
+| `AUTH.INVALID_TOKEN` | Refresh token невалиден |
+| `AUTH.REGISTRATION_FAILED` | Ошибка при регистрации |
+
+### Модуль Users
+
+| Код | Описание |
+|-----|---------|
+| `USERS.PROFILE_NOT_FOUND` | Профиль пользователя не найден |
+| `USERS.PROFILE_ALREADY_EXISTS` | Профиль уже существует |
+| `USERS.NOT_AUTHORIZED` | Недостаточно прав |
+
+---
+
+## Эндпоинты
+
+### Auth — Аутентификация
+
+Базовый путь: `/api/auth`
+
+#### POST /api/auth/register
+
+Регистрация нового пользователя. Создаёт учётную запись в Auth и профиль в Users (через `UserRegisteredEvent`).
+
+**Request:**
+```json
+{
+  "email": "user@example.com",
+  "userName": "john_doe",
+  "password": "SecurePass123!",
+  "phone": "+79001234567"
+}
+```
+
+| Поле | Тип | Обязательно | Описание |
+|------|-----|:-----------:|---------|
+| `email` | string | ✅ | Адрес электронной почты (уникальный) |
+| `userName` | string | ✅ | Никнейм (уникальный) |
+| `password` | string | ✅ | Пароль (мин. 8 символов, буквы верхнего/нижнего регистра, цифра, спецсимвол) |
+| `phone` | string | ❌ | Номер телефона (уникальный если указан) |
+
+**Responses:**
+- `204 No Content` — регистрация успешна
+- `409 Conflict` — email, никнейм или телефон уже заняты
+- `400 Bad Request` — ошибка валидации
+
+---
+
+#### POST /api/auth/login
+
+Аутентификация пользователя. Принимает email, никнейм или телефон как логин.
+
+**Request:**
+```json
+{
+  "login": "user@example.com",
+  "password": "SecurePass123!"
+}
+```
+
+| Поле | Тип | Описание |
+|------|-----|---------|
+| `login` | string | Email, никнейм или номер телефона |
+| `password` | string | Пароль |
+
+**Response 200 OK:**
+```json
+{
+  "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "refreshToken": "d5f1e8a2-3c7b-4f9d-8a1e-6b2c3d4e5f6a",
+  "expiresAt": "2026-04-12T11:15:00+00:00"
+}
+```
+
+**Responses:**
+- `200 OK` — токены в теле ответа
+- `400 Bad Request` — неверные учётные данные
+
+---
+
+#### POST /api/auth/refresh
+
+Обновление пары токенов (Token Rotation). Старый refresh token отзывается.
+
+**Request:**
+```json
 {
   "refreshToken": "d5f1e8a2-3c7b-4f9d-8a1e-6b2c3d4e5f6a"
 }
 ```
 
-**Роли и разрешения**
-| Роль | Доступ |
-| -- | -- |
-| **Guest** | Только публичные эндпоинты (каталог, поиск) |
-| **User** | + создание коллекций, комментарии |
-| **Premium** | + доступ к полным рецептам |
-| **Chef** | + создание бизнес-профиля, приём заказов |
-| **Admin** | + модерация, управление пользователями |
+**Response 200 OK:** аналогично `/login`
 
-## 📦 Форматы ответов API
-**Успешный ответ (Success Response)**
-Все успешные ответы имеют единую структуру:
-```json
-{
-  "success": true,
-  "data": { ... },              // Может быть объектом, массивом или null
-  "message": null,               // Опциональное сообщение
-  "requestId": "0HMTQ3V7GQH6G:00000001"
-}
-```
-
-Пример с пагинацией:
-```json
-{
-  "success": true,
-  "data": [
-    { "id": 1, "name": "Борщ" },
-    { "id": 2, "name": "Пельмени" }
-  ],
-  "message": null,
-  "requestId": "0HMTQ3V7GQH6G:00000002",
-  "pagination": {
-    "page": 1,
-    "pageSize": 10,
-    "totalCount": 45,
-    "totalPages": 5
-  }
-}
-```
-
-**Ответ с ошибкой (Error Response)**
-При возникновении ошибки **API** возвращает ответ в формате **Problem Details (RFC 7807)**:
-
-```json
-{
-  "type": "https://docs.gastronome.com/errors/user-not-found",
-  "title": "Пользователь не найден",
-  "status": 404,
-  "detail": "Запрашиваемый пользователь не существует",
-  "instance": "/api/users/999",
-  "errorCode": "USER.NOT_FOUND",
-  "requestId": "0HMTQ3V7GQH6G:00000003",
-  "errors": null
-}
-```
-
-Поля ответа с ошибкой:
-| Поле | Описание
-| -- | -- |
-| `type` | URI ссылки на документацию по ошибке |
-| `title` | Краткое описание ошибки (для разработчика) |
-| `status` | HTTP статус-код |
-| `detail` | Понятное сообщение для пользователя |
-| `instance` | Путь к запрашиваемому ресурсу |
-| `errorCode` | Внутренний код ошибки (не для пользователя, для клиентского кода) |
-| `requestId` | Идентификатор запроса для поддержки |
-| `errors` | Детальные ошибки валидации (если есть) |
-
-## 🆔 Request ID (Correlation ID)
-Каждый запрос к API получает уникальный идентификатор, который:
-
--  Возвращается в ответе (поле `requestId`)
-
--  Пробрасывается во все логи и внутренние вызовы
-
--  Позволяет отследить цепочку операций при отладке
-
-Клиент **может** передать свой **Correlation ID** в заголовке:
-```text
-X-Correlation-ID: client-generated-id-123
-```
-
-Если заголовок не передан, сервер генерирует UUID автоматически.
-
-## 🔢 Коды ошибок
-**Система кодирования**
-Коды ошибок имеют формат: `<DOMAIN>.<CATEGORY>.<DETAIL>`
-```text
-AUTH.INVALID_CREDENTIALS    # Неверный email или пароль
-AUTH.TOKEN_EXPIRED          # Токен истёк
-USER.NOT_FOUND               # Пользователь не найден
-USER.ALREADY_EXISTS          # Пользователь уже существует
-ORDER.INVALID_STATE          # Недопустимый статус заказа
-SYSTEM.INTERNAL_ERROR        # Внутренняя ошибка сервера
-```
-
-**HTTP статус-коды и соответствующие коды ошибок**
-| HTTP код | Ситуация | Пример кода ошибки |
-| -- | -- | -- |
-| **400** | Ошибка валидации | `VALIDATION.ERROR` |
-| **401** | Не авторизован | `AUTH.UNAUTHORIZED` |
-| **403** | Доступ запрещён | `AUTH.FORBIDDEN` |
-| **404** | Ресурс не найден | `USER.NOT_FOUND` |
-| **409** | Конфликт (уже существует) | `USER.ALREADY_EXISTS` |
-| **422** | Бизнес-правило нарушено | `ORDER.INVALID_STATE` |
-| **500** | Внутренняя ошибка | `SYSTEM.INTERNAL_ERROR` |
-
-## 🛡️ Безопасность API
-**Защита от инъекций**
--  Все входные данные валидируются (FluentValidation)
-
--  Параметры экранируются при работе с БД (через EF Core)
-
--  Ошибки не содержат пользовательского ввода
-
-**Rate Limiting (ограничение частоты запросов)**
-
-_(Планируется к реализации на следующих этапах)_
-
-| Эндпоинт | Лимит |
-| -- | -- |
-| Публичные (`/api/dishes`) | 100 запросов/минуту с IP |
-| Аутентифицированные | 1000 запросов/минуту |
-| Авторизация (`/auth/login`) | 5 попыток/минуту с IP |
-
-**Защита чувствительных данных**
--  Пароли никогда не возвращаются в ответах
-
--  В логах маскируются: `password`, `token`, `creditCard`
-
--  PII (персональные данные) возвращаются только с соответствующими правами
-
-## 📋 Валидация запросов
-Все входящие запросы проходят валидацию. Ошибки валидации возвращаются с кодом 400:
-```json
-{
-  "type": "https://tools.ietf.org/html/rfc7231#section-6.5.1",
-  "title": "Ошибка валидации",
-  "status": 400,
-  "detail": "Запрос содержит некорректные данные",
-  "instance": "/api/users",
-  "errorCode": "VALIDATION.ERROR",
-  "requestId": "0HMTQ3V7GQH6G:00000004",
-  "errors": {
-    "Email": ["Поле Email обязательно"],
-    "Password": ["Пароль должен содержать минимум 8 символов"]
-  }
-}
-```
-
-## 📚 Документация эндпоинтов (заглушка)
-_(Полная спецификация OpenAPI будет доступна после реализации эндпоинтов.)_
-**Категории эндпоинтов:**
-| Категория | Базовый путь | Статус |
-| -- | -- | -- |
-| **Аутентификация** | `/api/v1/auth` | 🟡 В разработке |
-| **Пользователи** | `/api/v1/users` | 🟡 В разработке |
-| **Рецепты** | `/api/v1/dishes` | 🟡 В разработке |
-| **Заказы** | `/api/v1/orders` | 🔴 Не начато |
-| **Подписки** | `/api/v1/subscriptions` | 🔴 Не начато |
-| **Социальные функции** | `/api/v1/social` | 🔴 Не начато |
-
-## 🔧 Примеры запросов (curl)
-**Получение списка рецептов**
-```bash
-curl -X GET "https://api.gastronome.com/api/v1/dishes?page=1&pageSize=10" \
-  -H "Accept: application/json" \
-  -H "X-Correlation-ID: my-request-123"
-```
-
-**Аутентификация**
-```bash
-curl -X POST "https://api.gastronome.com/api/v1/auth/login" \
-  -H "Content-Type: application/json" \
-  -d '{"email": "user@example.com", "password": "secure123"}'
-```
-
-**Создание рецепта (требуется токен)**
-```bash
-curl -X POST "https://api.gastronome.com/api/v1/dishes" \
-  -H "Authorization: Bearer eyJhbGciOiJIUzI1NiIs..." \
-  -H "Content-Type: application/json" \
-  -d '{"name": "Борщ", "description": "Традиционный русский суп"}'
-```
-
-## 🚧 Планы по развитию раздела
--  Интеграция **Swagger UI** для интерактивной документации
-
--  Добавление **Postman**-коллекции
-
--  Описание всех эндпоинтов с примерами
-
--  Спецификация **OpenAPI (JSON/YAML)**
-
--  Интерактивные примеры
+**Responses:**
+- `200 OK` — новая пара токенов
+- `400 Bad Request` — токен невалиден или истёк
 
 ---
 
-Этот раздел будет дополняться по мере реализации API. Связанные темы см. в:
+#### POST /api/auth/logout
 
-[[11_Наблюдаемость]] — логирование и мониторинг запросов
+Завершение сессии. Отзывает refresh token. Требует авторизации.
 
-[[12_Безопасность]] — детали защиты данных и коды ошибок
+**Request:**
+```json
+{
+  "refreshToken": "d5f1e8a2-3c7b-4f9d-8a1e-6b2c3d4e5f6a"
+}
+```
+
+**Responses:**
+- `204 No Content` — токен отозван
+- `404 Not Found` — токен не найден
+
+---
+
+### Users — Профили пользователей
+
+Базовый путь: `/api/users`
+
+Все эндпоинты (кроме `GET /api/users/{id}`) требуют авторизации.
+
+#### GET /api/users/me
+
+Профиль текущего авторизованного пользователя.
+
+**Response 200 OK:**
+```json
+{
+  "userId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+  "email": "user@example.com",
+  "userName": "john_doe",
+  "isPublic": true,
+  "phone": "+79001234567",
+  "firstName": "Иван",
+  "lastName": "Иванов",
+  "middleName": null,
+  "displayName": "Иван из Краснодара",
+  "bio": "Люблю готовить борщ",
+  "gender": "Male",
+  "dateOfBirth": "1990-05-15",
+  "avatarMediaId": null,
+  "country": "Россия",
+  "region": "Краснодарский край",
+  "city": "Краснодар",
+  "createdAt": "2026-03-01T10:00:00+00:00"
+}
+```
+
+---
+
+#### GET /api/users/{id}
+
+Публичный профиль пользователя по идентификатору. **Не требует авторизации.**
+
+**Path параметры:**
+
+| Параметр | Тип | Описание |
+|----------|-----|---------|
+| `id` | uuid | Идентификатор пользователя |
+
+**Responses:**
+- `200 OK` — профиль пользователя (аналогично `/me`)
+- `404 Not Found` — профиль не найден
+
+---
+
+#### GET /api/users/me/roles
+
+Список ролей текущего пользователя.
+
+**Response 200 OK:**
+```json
+["User", "Premium"]
+```
+
+---
+
+#### PUT /api/users/me/personal-info
+
+Обновление персональных данных, биографии и дополнительной информации.
+
+**Request:**
+```json
+{
+  "firstName": "Иван",
+  "lastName": "Иванов",
+  "middleName": null,
+  "displayName": "Иван из Краснодара",
+  "bio": "Люблю готовить борщ",
+  "gender": 0,
+  "dateOfBirth": "1990-05-15"
+}
+```
+
+| Поле | Тип | Значения `gender` |
+|------|-----|------------------|
+| все поля | опциональные | 0=Male, 1=Female, 2=Other, 3=PreferNotToSay |
+
+**Responses:** `204 No Content` / `404 Not Found`
+
+---
+
+#### PUT /api/users/me/location
+
+**Request:**
+```json
+{
+  "country": "Россия",
+  "region": "Краснодарский край",
+  "city": "Краснодар"
+}
+```
+
+**Responses:** `204 No Content` / `404 Not Found`
+
+---
+
+#### PUT /api/users/me/avatar
+
+**Request:**
+```json
+{
+  "avatarMediaId": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+}
+```
+
+`avatarMediaId: null` — удалить аватар.
+
+**Responses:** `204 No Content` / `404 Not Found`
+
+---
+
+#### PUT /api/users/me/visibility
+
+**Request:**
+```json
+{
+  "isPublic": false
+}
+```
+
+**Responses:** `204 No Content` / `404 Not Found`
+
+---
+
+#### PUT /api/users/me/email
+
+Изменение email. Проверяет уникальность в модуле Auth.
+
+**Request:**
+```json
+{
+  "newEmail": "newemail@example.com"
+}
+```
+
+**Responses:** `204 No Content` / `404 Not Found` / `409 Conflict`
+
+---
+
+#### PUT /api/users/me/phone
+
+**Request:**
+```json
+{
+  "newPhone": "+79009876543"
+}
+```
+
+**Responses:** `204 No Content` / `404 Not Found` / `409 Conflict`
+
+---
+
+#### PUT /api/users/me/username
+
+**Request:**
+```json
+{
+  "newUserName": "new_username"
+}
+```
+
+**Responses:** `204 No Content` / `404 Not Found` / `409 Conflict`
+
+---
+
+## Swagger UI
+
+Доступен в режиме разработки: `https://localhost:{port}/swagger`
+
+Позволяет интерактивно тестировать все эндпоинты без сторонних инструментов.
+
+---
+
+## 📚 Сводная таблица эндпоинтов
+
+| Метод | Путь | Авторизация | Статус | Описание |
+|-------|------|:-----------:|--------|---------|
+| POST | `/api/auth/register` | ❌ | ✅ | Регистрация |
+| POST | `/api/auth/login` | ❌ | ✅ | Вход |
+| POST | `/api/auth/refresh` | ❌ | ✅ | Обновление токенов |
+| POST | `/api/auth/logout` | ✅ | ✅ | Выход |
+| GET | `/api/users/me` | ✅ | ✅ | Мой профиль |
+| GET | `/api/users/{id}` | ❌ | ✅ | Профиль по ID |
+| GET | `/api/users/me/roles` | ✅ | ✅ | Мои роли |
+| PUT | `/api/users/me/personal-info` | ✅ | ✅ | Личные данные |
+| PUT | `/api/users/me/location` | ✅ | ✅ | Местоположение |
+| PUT | `/api/users/me/avatar` | ✅ | ✅ | Аватар |
+| PUT | `/api/users/me/visibility` | ✅ | ✅ | Видимость профиля |
+| PUT | `/api/users/me/email` | ✅ | ✅ | Email |
+| PUT | `/api/users/me/phone` | ✅ | ✅ | Телефон |
+| PUT | `/api/users/me/username` | ✅ | ✅ | Никнейм |
+| GET | `/api/dishes` | ❌ | ⏳ | Каталог блюд |
+| GET | `/api/dishes/{id}` | ❌ | ⏳ | Карточка блюда |
+| POST | `/api/dishes` | ✅ | ⏳ | Создать блюдо |
+| POST | `/api/media/upload` | ✅ | ⏳ | Загрузить файл |
+| GET | `/api/subscriptions/plans` | ❌ | ⏳ | Тарифы |
+| POST | `/api/subscriptions/subscribe` | ✅ | ⏳ | Оформить подписку |
+
+---
+
+## Связанные страницы
+- [[11_Наблюдаемость]] — логирование и мониторинг запросов
+- [[12_Безопасность]] — детали защиты данных
+- [[08_Разработка-(Development-Guide)]] — стандарты кода и архитектура
