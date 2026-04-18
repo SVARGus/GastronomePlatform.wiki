@@ -487,6 +487,8 @@ public sealed class UpdatePersonalInfoCommandValidator
 - **Domain** — бизнес-инварианты в методах сущности
 - **БД** — ограничения схемы как последняя линия защиты от багов
 
+> ⚠️ **Известное расхождение формата:** ошибки FluentValidation (400) сериализуют объект `Error` напрямую (`{"code": "VALIDATION.ERROR", "message": "...", "type": 1}`), тогда как остальные ошибки используют Problem Details (RFC 7807). `type: 1` — числовое значение `ErrorType.Validation` enum. Для дипломного проекта приемлемо. Улучшение: добавить маппинг `Error → ProblemDetails` в `MapError` или `GlobalExceptionHandlingMiddleware`.
+
 ---
 
 # Инструкция по добавлению нового модуля
