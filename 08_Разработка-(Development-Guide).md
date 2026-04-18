@@ -876,7 +876,9 @@ options.Lockout.MaxFailedAccessAttempts = 5;
 options.Lockout.AllowedForNewUsers = true;
 ```
 
-> ⚠️ **Незавершено:** для корректной работы локаута необходимо вызывать `_userManager.AccessFailedAsync(user)` при неверном пароле в `UserRepository.CheckPasswordAsync`. Без этого счётчик не увеличивается.
+В `UserRepository.CheckPasswordAsync` реализовано:
+- `_userManager.AccessFailedAsync(user)` при неверном пароле — увеличивает счётчик, при достижении `MaxFailedAccessAttempts = 5` Identity автоматически блокирует аккаунт на `DefaultLockoutTimeSpan = 15 минут`.
+- `_userManager.ResetAccessFailedCountAsync(user)` при успешном входе — обнуляет счётчик, чтобы случайные ошибки набора не накапливались.
 
 ### Уровень 2 — HTTP Rate Limiting (планируется после Users)
 

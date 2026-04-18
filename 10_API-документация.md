@@ -73,6 +73,8 @@ Authorization: Bearer <access_token>
 
 ### Ответ с ошибкой — Problem Details (RFC 7807)
 
+Ошибки бизнес-логики (404, 409, 403) возвращаются в формате Problem Details:
+
 ```json
 {
   "type": "https://tools.ietf.org/html/rfc7231",
@@ -92,6 +94,22 @@ Authorization: Bearer <access_token>
 | `detail` | Детальное описание (из доменной ошибки) |
 | `instance` | Путь запроса |
 | `traceId` | CorrelationId для отладки (из заголовка `X-Correlation-ID`) |
+
+### Ответ с ошибкой валидации (400 Bad Request)
+
+> ⚠️ **Известное расхождение с документацией.** Ошибки FluentValidation возвращают сериализованный объект `Error` напрямую, а не Problem Details:
+
+```json
+{
+  "code": "VALIDATION.ERROR",
+  "message": "Email обязателен.; Некорректный формат email.",
+  "type": 1
+}
+```
+
+`type: 1` — числовое значение `ErrorType.Validation` enum. Это отличается от формата Problem Details выше.
+
+**Для дипломного проекта приемлемо** — клиент получает `code` и `message`. Улучшение запланировано: добавить маппинг `Error → ProblemDetails` в `GlobalExceptionHandlingMiddleware` или `MapError` для единообразия всех ответов с ошибками.
 
 ---
 
