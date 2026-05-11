@@ -598,7 +598,7 @@ WebAPI                      → {ModuleName}.Infrastructure
 <!-- {ModuleName}.Domain.csproj -->
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
-    <ProjectReference Include="..\..\Common\GastronomePlatform.Common.Domain\GastronomePlatform.Common.Domain.csproj" />
+    <ProjectReference Include="..\..\..\Common\GastronomePlatform.Common.Domain\GastronomePlatform.Common.Domain.csproj" />
   </ItemGroup>
 </Project>
 
@@ -606,7 +606,7 @@ WebAPI                      → {ModuleName}.Infrastructure
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="..\GastronomePlatform.Modules.{ModuleName}.Domain\GastronomePlatform.Modules.{ModuleName}.Domain.csproj" />
-    <ProjectReference Include="..\..\Common\GastronomePlatform.Common.Application\GastronomePlatform.Common.Application.csproj" />
+    <ProjectReference Include="..\..\..\Common\GastronomePlatform.Common.Application\GastronomePlatform.Common.Application.csproj" />
   </ItemGroup>
 </Project>
 
@@ -614,7 +614,7 @@ WebAPI                      → {ModuleName}.Infrastructure
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="..\GastronomePlatform.Modules.{ModuleName}.Application\GastronomePlatform.Modules.{ModuleName}.Application.csproj" />
-    <ProjectReference Include="..\..\Common\GastronomePlatform.Common.Infrastructure\GastronomePlatform.Common.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\..\Common\GastronomePlatform.Common.Infrastructure\GastronomePlatform.Common.Infrastructure.csproj" />
   </ItemGroup>
 </Project>
 ```
@@ -675,14 +675,16 @@ namespace GastronomePlatform.Modules.{ModuleName}.Domain.Errors
 
 ```csharp
 // {ModuleName}.Infrastructure/Extensions/ServiceCollectionExtensions.cs
-using GastronomePlatform.Modules.{ModuleName}.Application;
+using FluentValidation;
+using GastronomePlatform.Modules.{ModuleName}.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace GastronomePlatform.Modules.{ModuleName}.Infrastructure.Extensions
 {
     /// <summary>
-    /// Расширения для регистрации модуля {ModuleName} в DI-контейнере.
+    /// Расширение для регистрации модуля {ModuleName} в DI-контейнере.
     /// Вызывается один раз из WebAPI/Program.cs.
     /// </summary>
     public static class ServiceCollectionExtensions
@@ -690,20 +692,27 @@ namespace GastronomePlatform.Modules.{ModuleName}.Infrastructure.Extensions
         /// <summary>
         /// Регистрирует все зависимости модуля {ModuleName}.
         /// </summary>
-        /// <param name="services">Коллекция сервисов DI.</param>
-        /// <param name="configuration">Конфигурация приложения.</param>
-        /// <returns>Коллекция сервисов для цепочки вызовов.</returns>
         public static IServiceCollection Add{ModuleName}Module(
             this IServiceCollection services,
             IConfiguration configuration)
         {
+            // MediatR: сканирует Application-сборку — там лежат command/query/event handlers.
             services.AddMediatR(cfg =>
                 cfg.RegisterServicesFromAssembly(
-                    typeof(AssemblyReference).Assembly));
+                    typeof(GastronomePlatform.Modules.{ModuleName}.Application.AssemblyReference).Assembly));
 
-            // TODO: DbContext (схема модуля)
-            // TODO: Repositories
-            // TODO: Специфичные сервисы модуля
+            // FluentValidation: валидаторы лежат рядом с командами в Application.
+            services.AddValidatorsFromAssembly(
+                typeof(GastronomePlatform.Modules.{ModuleName}.Application.AssemblyReference).Assembly);
+
+            // DbContext: схема для модуля задана в OnModelCreating через HasDefaultSchema.
+            services.AddDbContext<{ModuleName}DbContext>(options =>
+                options.UseNpgsql(configuration.GetConnectionString("Database")));
+
+            // Repositories: добавлять по мере появления сущностей:
+            // services.AddScoped<I{Entity}Repository, {Entity}Repository>();
+
+            // Специфичные сервисы модуля — по необходимости.
 
             return services;
         }
@@ -713,7 +722,64 @@ namespace GastronomePlatform.Modules.{ModuleName}.Infrastructure.Extensions
 
 > ⚠️ **Правило:** MediatR handlers модуля регистрируются **здесь**, а не в `Program.cs`. `Program.cs` только вызывает `Add{ModuleName}Module()`.
 
-### Шаг 6 — Создать {ModuleName}DbContextFactory в Infrastructure
+### Шаг 6 — Подключить NuGet-пакеты, создать DbContext и DbContextFactory
+
+Шаг состоит из трёх под-задач: пакеты → DbContext → DbContextFactory.
+
+#### 6.1. Добавить NuGet-пакеты в `{ModuleName}.Infrastructure.csproj`
+
+```xml
+<ItemGroup>
+  <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="8.0.11" />
+  <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="8.0.25">
+    <PrivateAssets>all</PrivateAssets>
+    <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+  </PackageReference>
+</ItemGroup>
+```
+
+`Microsoft.EntityFrameworkCore` явно не подключаем — приходит транзитивно через `Npgsql.EntityFrameworkCore.PostgreSQL`.
+
+`Microsoft.EntityFrameworkCore.Design` с `<PrivateAssets>all</PrivateAssets>` — нужен только для `dotnet ef` CLI (design-time). Дальше не пробрасывается.
+
+> ⚠️ **Важно:** `Microsoft.EntityFrameworkCore.Design` должен быть и в `WebAPI.csproj` тоже (с теми же атрибутами `<PrivateAssets>all</PrivateAssets>`) — это требование `dotnet ef` CLI для startup-проекта.
+
+Если ставишь через VS UI (Manage NuGet Packages), `<PrivateAssets>` и `<IncludeAssets>` для Design-пакета добавляются автоматически — он помечен как `developmentDependency`. После установки **проверь, что эти атрибуты появились в `.csproj`**.
+
+#### 6.2. Создать `{ModuleName}DbContext.cs`
+
+```csharp
+// {ModuleName}.Infrastructure/Persistence/{ModuleName}DbContext.cs
+using GastronomePlatform.Modules.{ModuleName}.Domain.Entities;
+using Microsoft.EntityFrameworkCore;
+
+namespace GastronomePlatform.Modules.{ModuleName}.Infrastructure.Persistence
+{
+    /// <summary>
+    /// DbContext модуля {ModuleName}.
+    /// Работает со схемой <c>{modulename}</c> базы данных PostgreSQL.
+    /// </summary>
+    public sealed class {ModuleName}DbContext : DbContext
+    {
+        // DbSet-ы добавляются по мере появления сущностей:
+        // public DbSet<{Entity}> {Entities} => Set<{Entity}>();
+
+        public {ModuleName}DbContext(DbContextOptions<{ModuleName}DbContext> options)
+            : base(options) { }
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            base.OnModelCreating(modelBuilder);
+            modelBuilder.ApplyConfigurationsFromAssembly(typeof({ModuleName}DbContext).Assembly);
+            modelBuilder.HasDefaultSchema("{modulename}");
+        }
+    }
+}
+```
+
+`ApplyConfigurationsFromAssembly` автоматически найдёт все `IEntityTypeConfiguration<T>` в Infrastructure-сборке. `HasDefaultSchema` определяет схему модуля в PostgreSQL.
+
+#### 6.3. Создать `{ModuleName}DbContextFactory.cs`
 
 Фабрика нужна для работы EF Core CLI инструментов (`dotnet ef migrations add`, `dotnet ef database update`). При запуске приложения **не используется** — только CLI.
 
@@ -726,15 +792,13 @@ using Microsoft.Extensions.Configuration;
 namespace GastronomePlatform.Modules.{ModuleName}.Infrastructure.Persistence
 {
     /// <summary>
-    /// Фабрика DbContext для EF Core CLI.
-    /// При запуске приложения не используется — только для dotnet ef.
+    /// Фабрика DbContext для EF Core CLI (dotnet ef migrations, dotnet ef database update).
+    /// При запуске приложения не используется — только для инструментов разработки.
     /// </summary>
-    public sealed class {ModuleName}DbContextFactory
-        : IDesignTimeDbContextFactory<{ModuleName}DbContext>
+    public sealed class {ModuleName}DbContextFactory : IDesignTimeDbContextFactory<{ModuleName}DbContext>
     {
         public {ModuleName}DbContext CreateDbContext(string[] args)
         {
-            // При dotnet ef --startup-project текущая директория = папка WebAPI
             string basePath = Directory.GetCurrentDirectory();
 
             IConfigurationRoot configuration = new ConfigurationBuilder()
@@ -746,7 +810,8 @@ namespace GastronomePlatform.Modules.{ModuleName}.Infrastructure.Persistence
 
             string connectionString = configuration.GetConnectionString("Database")
                 ?? throw new InvalidOperationException(
-                    "Строка подключения 'Database' не найдена.");
+                    "Строка подключения 'Database' не найдена. " +
+                    "Проверьте appsettings.Development.json в проекте WebAPI.");
 
             DbContextOptionsBuilder<{ModuleName}DbContext> optionsBuilder = new();
             optionsBuilder.UseNpgsql(connectionString);
@@ -756,8 +821,6 @@ namespace GastronomePlatform.Modules.{ModuleName}.Infrastructure.Persistence
     }
 }
 ```
-
-> ⚠️ **Важно:** `Microsoft.EntityFrameworkCore.Design` должен быть добавлен и в `{ModuleName}.Infrastructure.csproj` и в `WebAPI.csproj` (со специальными атрибутами `<PrivateAssets>all</PrivateAssets>`).
 
 ### Шаг 7 — Создать контроллер в WebAPI
 
@@ -802,6 +865,51 @@ dotnet ef database update `
   --startup-project src/GastronomePlatform.WebAPI `
   --context {ModuleName}DbContext        # обязательно при нескольких DbContext в solution
 ```
+
+#### Известный артефакт: `HostAbortedException` в логах
+
+EF Core 8+ при запуске `dotnet ef`-команд использует `IHostFactoryResolver`: запускает `Program.cs`, перехватывает событие `Build()`, забирает себе `IServiceProvider` и бросает `HostAbortedException`, чтобы остановить дальнейший запуск приложения. EF этот exception сам ловит, но если в `Program.cs` стоит `try-catch (Exception ex)` вокруг bootstrap (например, для Serilog) — он перехватит первым и залогирует как `Fatal`.
+
+**Симптом:** в выводе команды появляется `[FTL] Приложение завершилось с ошибкой при старте` со стеком `HostAbortedException`. Миграция при этом **успешно создаётся/применяется** — это ложный лог.
+
+**Фикс:** добавить exception filter в catch-блок `Program.cs`:
+
+```csharp
+catch (Exception ex) when (ex is not Microsoft.Extensions.Hosting.HostAbortedException)
+{
+    Log.Fatal(ex, "Приложение завершилось с ошибкой при старте");
+}
+```
+
+#### Известный артефакт: `IDE0005` на `using System;` в файлах миграций
+
+При связке `<ImplicitUsings>enable</ImplicitUsings>` + `<EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>` + `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>` из `Directory.Build.props` лишний `using System;`, который EF автоматически добавляет в миграции при использовании `Guid` или `DateTimeOffset`, ломает сборку с ошибкой `IDE0005: Директива using не нужна`.
+
+**Фикс:** добавить в `.editorconfig` блок:
+
+```ini
+# Auto-generated EF Core migrations — отключить style-правила
+[**/Migrations/*.cs]
+generated_code = true
+dotnet_diagnostic.IDE0005.severity = none
+```
+
+Помечает файлы в папках `Migrations` как сгенерированный код и подавляет IDE-правила. Достаточно сделать **один раз** — действует на все будущие миграции всех модулей.
+
+#### Известный артефакт: пустая миграция, если в DbContext нет DbSet
+
+Если на момент создания первой миграции в DbContext-е модуля нет ни одного `DbSet<T>` — EF сгенерирует **пустую миграцию** с пустыми `Up()` и `Down()`. Применение такой миграции **не создаст физическую схему** в PostgreSQL даже при `HasDefaultSchema("...")` — схема создаётся только при появлении первой таблицы.
+
+Если нужна именно «пустая схема» (например, чтобы зарезервировать имя для последующих миграций), добавь руками в `Up()`:
+
+```csharp
+protected override void Up(MigrationBuilder migrationBuilder)
+{
+    migrationBuilder.EnsureSchema(name: "{modulename}");
+}
+```
+
+`Down()` оставить пустым — каскадное удаление схемы рискованно и обычно не требуется при откате.
 
 ### Шаг 10 — Пересобрать solution
 
