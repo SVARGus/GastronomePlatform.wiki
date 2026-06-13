@@ -405,12 +405,13 @@ public DateTime CreatedAt { get; set; }
 
 | № | Регион | Что содержит | Применяется |
 |---|--------|-------------|------------|
-| 1 | `#region Properties` | Все `public` и `protected` свойства | Entity, AggregateRoot, ValueObject, Settings |
-| 2 | `#region Constructors` | EF Core конструктор → параметрический | Entity, AggregateRoot, ValueObject |
-| 3 | `#region Factory Methods` | `public static Create(...)` и аналоги | Entity, AggregateRoot, Error, Result |
-| 4 | `#region Update Methods` | Публичные методы изменения состояния | Entity, AggregateRoot |
-| 5 | `#region Domain Methods` | Бизнес-логика не связанная с обновлением полей | Entity, AggregateRoot с правилами |
-| 6 | `#region Equality Members` | `Equals`, `GetHashCode`, операторы | Только в `Entity<TId>` |
+| 1 | `#region Limits` | `public const` лимиты длины полей и числовых диапазонов сущности (`MIN_/MAX_*`) | Entity, AggregateRoot — когда есть ≥1 пользовательское поле с ограничением |
+| 2 | `#region Properties` | Все `public` и `protected` свойства | Entity, AggregateRoot, ValueObject, Settings |
+| 3 | `#region Constructors` | EF Core конструктор → параметрический | Entity, AggregateRoot, ValueObject |
+| 4 | `#region Factory Methods` | `public static Create(...)` и аналоги | Entity, AggregateRoot, Error, Result |
+| 5 | `#region Update Methods` | Публичные методы изменения состояния | Entity, AggregateRoot |
+| 6 | `#region Domain Methods` | Бизнес-логика не связанная с обновлением полей | Entity, AggregateRoot с правилами |
+| 7 | `#region Equality Members` | `Equals`, `GetHashCode`, операторы | Только в `Entity<TId>` |
 
 **Специализированные регионы** (после стандартных, только в конкретных классах):
 
@@ -471,12 +472,20 @@ public sealed class UpdatePersonalInfoCommandValidator
     public UpdatePersonalInfoCommandValidator()
     {
         RuleFor(x => x.UserId).NotEmpty();
-        RuleFor(x => x.FirstName).MaximumLength(100).When(x => x.FirstName is not null);
-        RuleFor(x => x.LastName).MaximumLength(100).When(x => x.LastName is not null);
-        RuleFor(x => x.Bio).MaximumLength(2000).When(x => x.Bio is not null);
+        RuleFor(x => x.FirstName)
+            .MaximumLength(UserProfile.MAX_FIRST_NAME_LENGTH)
+            .When(x => x.FirstName is not null);
+        RuleFor(x => x.LastName)
+            .MaximumLength(UserProfile.MAX_LAST_NAME_LENGTH)
+            .When(x => x.LastName is not null);
+        RuleFor(x => x.Bio)
+            .MaximumLength(UserProfile.MAX_BIO_LENGTH)
+            .When(x => x.Bio is not null);
     }
 }
 ```
+
+> Лимиты длины (`MAX_FIRST_NAME_LENGTH` и т.п.) объявлены в Domain — единый источник правды. См. раздел **«15. Размещение констант лимитов (Domain)»**.
 
 **NuGet пакеты:**
 - `FluentValidation` — в каждый `*.Application` проект
@@ -488,6 +497,102 @@ public sealed class UpdatePersonalInfoCommandValidator
 - **БД** — ограничения схемы как последняя линия защиты от багов
 
 > ⚠️ **Известное расхождение формата:** ошибки FluentValidation (400) сериализуют объект `Error` напрямую (`{"code": "VALIDATION.ERROR", "message": "...", "type": 1}`), тогда как остальные ошибки используют Problem Details (RFC 7807). `type: 1` — числовое значение `ErrorType.Validation` enum. Для дипломного проекта приемлемо. Улучшение: добавить маппинг `Error → ProblemDetails` в `MapError` или `GlobalExceptionHandlingMiddleware`.
+
+## 15. Размещение констант лимитов (Domain)
+
+Лимиты длины полей (`MAX_NAME_LENGTH`, `MIN_DESCRIPTION_LENGTH` и т.п.) и числовые диапазоны (`MIN_TEMPERATURE_CELSIUS`, `MAX_TIMER_MINUTES`) хранятся в Domain как `public const`. Application-валидаторы и Infrastructure (например, EF Core Configurations) ссылаются на эти константы — единый источник правды на весь проект.
+
+### Правило размещения
+
+| Где живёт константа | Когда применяется |
+|---|---|
+| **Внутри entity** в `#region Limits` (первый регион) | Константа описывает свойство этой entity. Стандартный случай. |
+| **В `Domain/Constants/<Name>.cs`** как `public static class` | Константа описывает домен в целом, либо у модуля нет подходящей entity. |
+| **В `Common.Domain.Constants/`** | Константа общая для всех модулей. |
+| **В `*Options` (IOptions&lt;T&gt;)** через DI | Значение должно настраиваться через `appsettings.json` без перекомпиляции. |
+| **Локально в Validator/Query как `private const`** | UX-параметр API (например, `MAX_PAGE_SIZE` пагинации), не доменное правило. |
+
+### Примеры
+
+**Внутри entity — стандартный случай:**
+
+```csharp
+public sealed class Dish : AggregateRoot<Guid>
+{
+    #region Limits
+
+    /// <summary>Минимальная длина <see cref="Name"/>.</summary>
+    public const int MIN_NAME_LENGTH = 3;
+
+    /// <summary>Максимальная длина <see cref="Name"/>.</summary>
+    public const int MAX_NAME_LENGTH = 200;
+
+    /// <summary>Максимальная длина <see cref="ShortDescription"/>.</summary>
+    public const int MAX_SHORT_DESCRIPTION_LENGTH = 500;
+
+    #endregion
+
+    #region Properties
+
+    public string Name { get; private set; } = string.Empty;
+    public string? ShortDescription { get; private set; }
+
+    #endregion
+}
+```
+
+**В `Domain/Constants/` — когда у модуля нет entity для этого поля:**
+
+```csharp
+// Auth.Domain/Constants/AuthLimits.cs
+namespace GastronomePlatform.Modules.Auth.Domain.Constants
+{
+    public static class AuthLimits
+    {
+        public const int MAX_EMAIL_LENGTH = 256;
+        public const int MIN_USER_NAME_LENGTH = 3;
+        public const int MAX_USER_NAME_LENGTH = 100;
+        public const int MIN_PASSWORD_LENGTH = 8;
+        public const int MAX_PASSWORD_LENGTH = 100;
+        public const int MAX_PHONE_LENGTH = 50;
+    }
+}
+```
+
+У Auth Domain нет entity для пользователя (`ApplicationUser` живёт в Infrastructure / Identity), поэтому константы вынесены в отдельный класс. Аналогично — `Media.Domain.Constants.MediaEntityTypes`: константы описывают домен в целом, а не свойство одной entity.
+
+### Использование из Application-валидатора
+
+```csharp
+RuleFor(x => x.Name)
+    .NotEmpty().WithMessage("Название блюда обязательно.")
+    .MinimumLength(Dish.MIN_NAME_LENGTH)
+        .WithMessage($"Название блюда должно содержать минимум {Dish.MIN_NAME_LENGTH} символа.")
+    .MaximumLength(Dish.MAX_NAME_LENGTH)
+        .WithMessage($"Название блюда не должно превышать {Dish.MAX_NAME_LENGTH} символов.");
+```
+
+При изменении лимита достаточно поправить одно место в Domain — все валидаторы автоматически согласуются.
+
+### Зеркальные константы между модулями
+
+Если одно и то же поле имеет своё представление в нескольких модулях (например, `Email` в Auth и в `UserProfile` Users), каждая доменная область держит свой `public const` с одинаковым значением. Дублирование значения — допустимо: у каждой доменной области свой источник правды, а изоляция модулей важнее DRY на двух числах.
+
+### Соглашение по именам
+
+UPPER_CASE — по `.editorconfig` для `const` полей.
+
+| Тип значения | Шаблон | Пример |
+|---|---|---|
+| Длина строки | `MIN_<FIELD>_LENGTH`, `MAX_<FIELD>_LENGTH` | `MAX_DESCRIPTION_LENGTH` |
+| Диапазон числа | `MIN_<FIELD>`, `MAX_<FIELD>` | `MIN_TEMPERATURE_CELSIUS` |
+| Лимит количества | `MIN_<FIELD>`, `MAX_<FIELD>` | `MAX_CATEGORIES`, `MAX_TAGS` |
+
+### Что НЕ выносить в Domain
+
+- **Размер загружаемого файла, дефолтные значения пагинации, параметры внешних сервисов** — динамическая конфигурация, живёт в `*Options` и читается через `IOptions<T>`.
+- **Локальные UX-пределы валидаторов** (например, верхняя граница `pageSize = 25` в `GetMyDraftsQueryValidator`) — `private const` внутри Validator. Не доменное правило.
+- **Регулярные выражения для форматов** (regex для пароля, телефона и т.п.) — пока остаются в валидаторе как `Matches(@"...")`. Если переиспользуются — выносить в `Common.Application/Validation/` как именованные хелперы.
 
 ---
 
