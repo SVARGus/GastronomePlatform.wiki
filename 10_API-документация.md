@@ -2,7 +2,7 @@
 
 - **Содержание:** Спецификация в формате **OpenAPI (Swagger)**, описание конечных точек (endpoints), модели запросов/ответов, примеры, коды ошибок, аутентификация.
 
-- **Статус:** В разработке 🚧 — Auth и Users реализованы, остальные модули в очереди.
+- **Статус:** В разработке 🚧 — Auth, Users, Dishes и Media реализованы; Subscriptions, Notifications, Social и Orders — в очереди.
 
 ---
 
@@ -164,6 +164,76 @@ X-Correlation-ID: <uuid>
 | `USERS.PROFILE_NOT_FOUND` | Профиль пользователя не найден |
 | `USERS.PROFILE_ALREADY_EXISTS` | Профиль уже существует |
 | `USERS.NOT_AUTHORIZED` | Недостаточно прав |
+
+### Модуль Dishes
+
+| Код | Описание |
+|-----|---------|
+| `DISHES.DISH_NOT_FOUND` | Блюдо не найдено |
+| `DISHES.NOT_DISH_OWNER` | Пользователь не автор и не Admin (POL-001) |
+| `DISHES.DISH_ALREADY_PUBLISHED` | Блюдо уже опубликовано |
+| `DISHES.DISH_ALREADY_ARCHIVED` | Блюдо уже архивировано |
+| `DISHES.DISH_NOT_PUBLISHED` | Блюдо не опубликовано (операция требует опубликованного) |
+| `DISHES.CANNOT_PUBLISH_ARCHIVED_DISH` | Нельзя опубликовать архивированное блюдо |
+| `DISHES.MAIN_IMAGE_REQUIRED_FOR_PUBLISH` | Для публикации нужно главное фото |
+| `DISHES.STEPS_REQUIRED_FOR_PUBLISH` | Для публикации нужны шаги рецепта |
+| `DISHES.INGREDIENTS_REQUIRED_FOR_PUBLISH` | Для публикации нужны ингредиенты |
+| `DISHES.TIMING_REQUIRED_FOR_PUBLISH` | Для публикации нужен заданный тайминг |
+| `DISHES.INVALID_SERVINGS_DEFAULT` | Некорректное значение `ServingsDefault` |
+| `DISHES.INVALID_TIMING` | Некорректные значения тайминга |
+| `DISHES.INVALID_YIELD` | Некорректные значения выхода |
+| `DISHES.STEP_NOT_FOUND` | Шаг рецепта не найден |
+| `DISHES.INVALID_TEMPERATURE` | Некорректная температура шага |
+| `DISHES.INVALID_TIMER_MINUTES` | Некорректные минуты таймера шага |
+| `DISHES.INVALID_STEP_ORDER` | Некорректный порядок шагов |
+| `DISHES.RECIPE_INGREDIENT_NOT_FOUND` | Позиция рецепта не найдена |
+| `DISHES.INVALID_INGREDIENT_COMPOSITION` | Некорректный состав позиции (catalog/freeform) |
+| `DISHES.DIET_LABELS_CONFLICT_WITH_COMPOSITION` | Диетические метки несовместимы с ингредиентами |
+| `DISHES.INVALID_QUANTITY` | Некорректное количество ингредиента |
+| `DISHES.INVALID_INGREDIENT_ORDER` | Некорректный порядок ингредиентов |
+| `DISHES.CATEGORY_LIMIT_EXCEEDED` | Превышен лимит категорий блюда |
+| `DISHES.TAG_LIMIT_EXCEEDED` | Превышен лимит тегов блюда |
+| `DISHES.DUPLICATE_CATEGORY_ID` | Дубликат категории в наборе |
+| `DISHES.DUPLICATE_TAG_ID` | Дубликат тега в наборе |
+| `DISHES.CATEGORY_NOT_FOUND` | Категория не найдена |
+| `DISHES.TAG_NOT_FOUND` | Тег не найден |
+| `DISHES.INGREDIENT_NAME_TAKEN` | Имя ингредиента уже занято (admin) |
+| `DISHES.CATEGORY_PARENT_NOT_FOUND` | Родительская категория не найдена |
+| `DISHES.CATEGORY_DEPTH_EXCEEDED` | Превышена допустимая глубина иерархии (3) |
+| `DISHES.CATEGORY_SLUG_TAKEN` | Slug категории уже занят |
+| `DISHES.CATEGORY_MOVE_TO_OWN_DESCENDANT` | Попытка переместить категорию внутрь собственного поддерева |
+| `DISHES.SLUG_GENERATION_EXHAUSTED` | Не удалось сгенерировать уникальный slug |
+| `DISHES.INGREDIENT_NOT_FOUND` | Ингредиент справочника не найден |
+| `DISHES.INGREDIENT_INACTIVE` | Ингредиент деактивирован |
+| `DISHES.INGREDIENT_SPEC_NOT_FOUND` | Спецификация ингредиента не найдена |
+| `DISHES.INGREDIENT_SPEC_MISMATCH` | Спецификация не соответствует ингредиенту |
+| `DISHES.MEASURE_UNIT_NOT_FOUND` | Единица измерения не найдена |
+
+### Модуль Media
+
+| Код | Описание |
+|-----|---------|
+| `MEDIA.NOT_FOUND` | Медиафайл не найден |
+| `MEDIA.NOT_READY` | Медиафайл ещё не готов к использованию |
+| `MEDIA.UNAUTHORIZED` | Доступ к файлу запрещён (POL-002) |
+| `MEDIA.FORBIDDEN_NOT_OWNER` | Пользователь не владелец файла (POL-003) |
+| `MEDIA.FORBIDDEN_SYSTEM_FILE` | Запрет операций пользователя над системным файлом |
+| `MEDIA.STILL_ATTACHED` | Файл всё ещё привязан к сущности |
+| `MEDIA.ALREADY_DELETED` | Файл уже удалён |
+| `MEDIA.INVALID_FILE_TYPE` | Недопустимый тип файла (MIME / magic bytes) |
+| `MEDIA.FILE_TOO_LARGE` | Файл превышает лимит размера |
+| `MEDIA.INVALID_DIMENSIONS` | Недопустимые размеры изображения |
+| `MEDIA.UPLOAD_FAILED` | Сбой при загрузке файла в хранилище |
+| `MEDIA.ENTITY_REFS_MUST_MATCH_NULLITY` | Несогласованность `EntityType`/`EntityId` |
+| `MEDIA.PERSONAL_REQUIRES_OWNER` | Личный файл требует владельца |
+| `MEDIA.UNKNOWN_ENTITY_TYPE` | Неизвестный тип сущности при привязке |
+| `MEDIA.ALREADY_ATTACHED` | Файл уже привязан к этой сущности |
+| `MEDIA.NOT_OWNED` | Файл не принадлежит ожидаемому владельцу |
+| `MEDIA.NOT_ATTACHED` | Файл не привязан к указанной сущности |
+| `MEDIA.INVALID_STATUS_TRANSITION` | Недопустимый переход статуса файла |
+| `MEDIA.INVALID_THUMBNAIL_DIMENSIONS` | Недопустимые размеры миниатюры |
+| `MEDIA.DUPLICATE_THUMBNAIL` | Миниатюра такого размера/формата уже существует |
+| `MEDIA.THUMBNAIL_REQUIRES_READY_SOURCE` | Источник миниатюры должен быть в готовом статусе |
 
 ---
 
@@ -440,6 +510,144 @@ X-Correlation-ID: <uuid>
 
 ---
 
+### Dishes — Блюда и рецепты
+
+Базовый путь: `/api/dishes`. Авторизация — атрибут `[Authorize(Policy = VALID_ACTOR)]` или анонимный доступ. Детали моделей запросов/ответов смотрите в Swagger UI.
+
+#### Получение / поиск
+
+| Метод | Путь | Авторизация | UC | Описание |
+|-------|------|:-----------:|:--:|---------|
+| GET | `/api/dishes/{id}` | ❌ | UC-DSH-050 | Карточка опубликованного блюда по идентификатору |
+| GET | `/api/dishes/by-slug/{slug}` | ❌ | UC-DSH-051 | Карточка опубликованного блюда по slug |
+| GET | `/api/dishes/search` | ❌ | UC-DSH-054 | Каталожный поиск по фильтрам (категории, теги, диета, и т.д.) |
+| GET | `/api/dishes/by-author/{authorUserId}` | ❌ | UC-DSH-055 | Список блюд по автору |
+| GET | `/api/dishes/{id}/recipe` | ✅ | UC-DSH-052 | Полный рецепт блюда |
+| GET | `/api/dishes/{id}/recipe/scaled` | ✅ | UC-DSH-056 | Пересчёт ингредиентов на другое число порций |
+| GET | `/api/dishes/my-drafts` | ✅ | UC-DSH-053 | Постраничный список черновиков текущего пользователя |
+
+#### Жизненный цикл и базовая правка
+
+| Метод | Путь | Авторизация | UC | Описание |
+|-------|------|:-----------:|:--:|---------|
+| POST | `/api/dishes` | ✅ | UC-DSH-001 | Создать черновик блюда |
+| PATCH | `/api/dishes/{id}` | ✅ | UC-DSH-002 | Обновить публичную карточку (заголовок, описание, сложность и т.д.) |
+| POST | `/api/dishes/{id}/publish` | ✅ | UC-DSH-004 | Опубликовать (пересборка снепшота) |
+| POST | `/api/dishes/{id}/unpublish` | ✅ | UC-DSH-005 | Снять с публикации |
+| POST | `/api/dishes/{id}/archive` | ✅ | UC-DSH-006 | Архивировать (мягкое удаление) |
+| POST | `/api/dishes/{id}/views` | ❌ | UC-DSH-070 | Инкремент счётчика просмотров |
+
+#### Рецепт — общие поля
+
+| Метод | Путь | Авторизация | UC | Описание |
+|-------|------|:-----------:|:--:|---------|
+| PUT | `/api/dishes/{id}/recipe` | ✅ | UC-DSH-003 | Обновить простые поля рецепта (описание, заметки) |
+| PUT | `/api/dishes/{id}/recipe/timing` | ✅ | UC-DSH-040 | Тайминг (подготовка, готовка, общий) |
+| PUT | `/api/dishes/{id}/recipe/yield` | ✅ | UC-DSH-041 | Выход (число порций / масса / объём) |
+| PUT | `/api/dishes/{id}/recipe/nutrition` | ✅ | UC-DSH-042 | КБЖУ (опционально) |
+
+#### Шаги рецепта
+
+| Метод | Путь | Авторизация | UC | Описание |
+|-------|------|:-----------:|:--:|---------|
+| POST | `/api/dishes/{id}/recipe/steps` | ✅ | UC-DSH-020 | Добавить шаг |
+| PUT | `/api/dishes/{id}/recipe/steps/{stepId}` | ✅ | UC-DSH-021 | Обновить шаг |
+| DELETE | `/api/dishes/{id}/recipe/steps/{stepId}` | ✅ | UC-DSH-022 | Удалить шаг |
+| PUT | `/api/dishes/{id}/recipe/steps/order` | ✅ | UC-DSH-023 | Переупорядочить шаги |
+
+#### Ингредиенты рецепта
+
+| Метод | Путь | Авторизация | UC | Описание |
+|-------|------|:-----------:|:--:|---------|
+| POST | `/api/dishes/{id}/recipe/ingredients/catalog` | ✅ | UC-DSH-030 | Добавить ингредиент из справочника |
+| POST | `/api/dishes/{id}/recipe/ingredients/freeform` | ✅ | UC-DSH-030 | Добавить ингредиент свободным текстом |
+| PUT | `/api/dishes/{id}/recipe/ingredients/{recipeIngredientId}` | ✅ | UC-DSH-031 | Обновить позицию рецепта |
+| DELETE | `/api/dishes/{id}/recipe/ingredients/{recipeIngredientId}` | ✅ | UC-DSH-032 | Удалить позицию рецепта |
+| PUT | `/api/dishes/{id}/recipe/ingredients/order` | ✅ | UC-DSH-033 | Переупорядочить позиции |
+
+#### Связки и атрибуты карточки
+
+| Метод | Путь | Авторизация | UC | Описание |
+|-------|------|:-----------:|:--:|---------|
+| PUT | `/api/dishes/{id}/categories` | ✅ | UC-DSH-007 | Заменить набор категорий (replace-семантика) |
+| PUT | `/api/dishes/{id}/tags` | ✅ | UC-DSH-008 | Заменить набор тегов |
+| PATCH | `/api/dishes/{id}/diet-labels` | ✅ | UC-DSH-009 | Битовая маска диетических меток |
+| PATCH | `/api/dishes/{id}/history` | ✅ | UC-DSH-010 | Историко-культурное описание |
+| PATCH | `/api/dishes/{id}/main-image` | ✅ | UC-DSH-011 | Сменить главное фото блюда |
+
+---
+
+### Categories — Справочник категорий
+
+Базовый путь: `/api/categories`.
+
+| Метод | Путь | Авторизация | UC | Описание |
+|-------|------|:-----------:|:--:|---------|
+| GET | `/api/categories/tree` | ❌ | UC-DSH-057 | Полное дерево активных категорий |
+| GET | `/api/categories/{id}` | ❌ | UC-DSH-058 | Категория по идентификатору с детьми |
+| GET | `/api/categories/by-slug/{slug}` | ❌ | UC-DSH-059 | Категория по slug с детьми |
+| POST | `/api/categories` | Admin | UC-DSH-101 | Создать категорию (slug автогенерация, глубина ≤ 3) |
+| PUT | `/api/categories/{id}` | Admin | UC-DSH-102 | Обновить `Name`, `Order`, `IconMediaId`, `IsActive` |
+| DELETE | `/api/categories/{id}` | Admin | UC-DSH-103 | Hard / soft delete (`wasDeleted` в ответе) |
+| PUT | `/api/categories/{id}/move` | Admin | UC-DSH-104 | Сменить `ParentId` (проверка циклов и глубины) |
+| POST | `/api/categories/{id}/regenerate-slug` | Admin | UC-DSH-105 | Перегенерировать slug по текущему имени |
+
+---
+
+### Tags — Справочник тегов
+
+Базовый путь: `/api/tags`.
+
+| Метод | Путь | Авторизация | UC | Описание |
+|-------|------|:-----------:|:--:|---------|
+| GET | `/api/tags/search` | ❌ | UC-DSH-060 | Автокомплит по префиксу (ранжирование по `UsageCount`) |
+| GET | `/api/tags/popular` | ❌ | UC-DSH-061 | Топ-N верифицированных тегов |
+| POST | `/api/tags/{id}/verify` | Admin | UC-DSH-130 | Верифицировать тег |
+| DELETE | `/api/tags/{id}` | Admin | UC-DSH-131 | Hard delete тега и всех связок |
+
+---
+
+### Ingredients — Справочник ингредиентов
+
+Базовый путь: `/api/ingredients`.
+
+| Метод | Путь | Авторизация | UC | Описание |
+|-------|------|:-----------:|:--:|---------|
+| GET | `/api/ingredients/search` | ❌ | UC-DSH-062 | Поиск по префиксу (case-insensitive) |
+| GET | `/api/ingredients/{id}` | ❌ | UC-DSH-063 | Карточка ингредиента по идентификатору |
+| POST | `/api/ingredients` | Admin | UC-DSH-110 | Создать запись справочника |
+| PUT | `/api/ingredients/{id}` | Admin | UC-DSH-111 | Обновить запись справочника |
+| POST | `/api/ingredients/{id}/deactivate` | Admin | UC-DSH-112 | Деактивировать (`IsActive = false`) |
+
+---
+
+### MeasureUnits — Единицы измерения
+
+Базовый путь: `/api/measure-units`.
+
+| Метод | Путь | Авторизация | UC | Описание |
+|-------|------|:-----------:|:--:|---------|
+| GET | `/api/measure-units` | ❌ | UC-DSH-064 | Полный справочник единиц |
+
+---
+
+### Media — Медиафайлы
+
+Базовый путь: `/api/media`. Загрузки — `multipart/form-data`. Внутренние сценарии UC-MED-200..204 доступны через `IMediaService` (не публичный HTTP).
+
+| Метод | Путь | Авторизация | UC | Описание |
+|-------|------|:-----------:|:--:|---------|
+| POST | `/api/media/upload` | ✅ | UC-MED-001 | Загрузить пользовательский файл (multipart) |
+| GET | `/api/media/{id}` | ❌ | UC-MED-002 | Скачать файл по идентификатору |
+| GET | `/api/media/{id}/thumbnail` | ❌ | UC-MED-003 | Получить миниатюру (с параметрами размера) |
+| GET | `/api/media/{id}/metadata` | ❌ | UC-MED-004 | Метаданные без содержимого |
+| DELETE | `/api/media/{id}` | ✅ | UC-MED-005 | Мягко удалить свой файл |
+| POST | `/api/media/system/upload` | Admin | UC-MED-101 | Загрузить системный файл (multipart, SVG-санация) |
+| DELETE | `/api/media/admin/{id}` | Admin | UC-MED-102 | Принудительно мягко удалить любой файл |
+| GET | `/api/media/admin/users/{userId}/files` | Admin | UC-MED-103 | Аудит: постраничный список файлов пользователя |
+
+---
+
 ## Swagger UI
 
 Доступен в режиме разработки: `https://localhost:{port}/swagger`
@@ -450,28 +658,81 @@ X-Correlation-ID: <uuid>
 
 ## 📚 Сводная таблица эндпоинтов
 
-| Метод | Путь | Авторизация | Статус | Описание |
-|-------|------|:-----------:|--------|---------|
-| POST | `/api/auth/register` | ❌ | ✅ | Регистрация |
-| POST | `/api/auth/login` | ❌ | ✅ | Вход |
-| POST | `/api/auth/refresh` | ❌ | ✅ | Обновление токенов |
-| POST | `/api/auth/logout` | ✅ | ✅ | Выход |
-| GET | `/api/users/me` | ✅ | ✅ | Мой профиль |
-| GET | `/api/users/{id}` | ❌ | ✅ | Профиль по ID |
-| GET | `/api/users/me/roles` | ✅ | ✅ | Мои роли |
-| PUT | `/api/users/me/personal-info` | ✅ | ✅ | Личные данные |
-| PUT | `/api/users/me/location` | ✅ | ✅ | Местоположение |
-| PUT | `/api/users/me/avatar` | ✅ | ✅ | Аватар |
-| PUT | `/api/users/me/visibility` | ✅ | ✅ | Видимость профиля |
-| PUT | `/api/users/me/email` | ✅ | ✅ | Email |
-| PUT | `/api/users/me/phone` | ✅ | ✅ | Телефон |
-| PUT | `/api/users/me/username` | ✅ | ✅ | Никнейм |
-| GET | `/api/dishes` | ❌ | ⏳ | Каталог блюд |
-| GET | `/api/dishes/{id}` | ❌ | ⏳ | Карточка блюда |
-| POST | `/api/dishes` | ✅ | ⏳ | Создать блюдо |
-| POST | `/api/media/upload` | ✅ | ⏳ | Загрузить файл |
-| GET | `/api/subscriptions/plans` | ❌ | ⏳ | Тарифы |
-| POST | `/api/subscriptions/subscribe` | ✅ | ⏳ | Оформить подписку |
+| Метод | Путь | Авторизация | Статус | Модуль |
+|-------|------|:-----------:|:------:|--------|
+| POST | `/api/auth/register` | ❌ | ✅ | Auth |
+| POST | `/api/auth/login` | ❌ | ✅ | Auth |
+| POST | `/api/auth/refresh` | ❌ | ✅ | Auth |
+| POST | `/api/auth/logout` | ✅ | ✅ | Auth |
+| GET | `/api/users/me` | ✅ | ✅ | Users |
+| GET | `/api/users/{id}` | ❌ | ✅ | Users |
+| GET | `/api/users/me/roles` | ✅ | ✅ | Users |
+| PUT | `/api/users/me/personal-info` | ✅ | ✅ | Users |
+| PUT | `/api/users/me/location` | ✅ | ✅ | Users |
+| PUT | `/api/users/me/avatar` | ✅ | ✅ | Users |
+| PUT | `/api/users/me/visibility` | ✅ | ✅ | Users |
+| PUT | `/api/users/me/email` | ✅ | ✅ | Users |
+| PUT | `/api/users/me/phone` | ✅ | ✅ | Users |
+| PUT | `/api/users/me/username` | ✅ | ✅ | Users |
+| GET | `/api/dishes/{id}` | ❌ | ✅ | Dishes |
+| GET | `/api/dishes/by-slug/{slug}` | ❌ | ✅ | Dishes |
+| GET | `/api/dishes/by-author/{authorUserId}` | ❌ | ✅ | Dishes |
+| GET | `/api/dishes/search` | ❌ | ✅ | Dishes |
+| GET | `/api/dishes/{id}/recipe` | ✅ | ✅ | Dishes |
+| GET | `/api/dishes/{id}/recipe/scaled` | ✅ | ✅ | Dishes |
+| GET | `/api/dishes/my-drafts` | ✅ | ✅ | Dishes |
+| POST | `/api/dishes` | ✅ | ✅ | Dishes |
+| PATCH | `/api/dishes/{id}` | ✅ | ✅ | Dishes |
+| POST | `/api/dishes/{id}/publish` | ✅ | ✅ | Dishes |
+| POST | `/api/dishes/{id}/unpublish` | ✅ | ✅ | Dishes |
+| POST | `/api/dishes/{id}/archive` | ✅ | ✅ | Dishes |
+| POST | `/api/dishes/{id}/views` | ❌ | ✅ | Dishes |
+| PUT | `/api/dishes/{id}/recipe` | ✅ | ✅ | Dishes |
+| PUT | `/api/dishes/{id}/recipe/timing` | ✅ | ✅ | Dishes |
+| PUT | `/api/dishes/{id}/recipe/yield` | ✅ | ✅ | Dishes |
+| PUT | `/api/dishes/{id}/recipe/nutrition` | ✅ | ✅ | Dishes |
+| POST | `/api/dishes/{id}/recipe/steps` | ✅ | ✅ | Dishes |
+| PUT | `/api/dishes/{id}/recipe/steps/{stepId}` | ✅ | ✅ | Dishes |
+| DELETE | `/api/dishes/{id}/recipe/steps/{stepId}` | ✅ | ✅ | Dishes |
+| PUT | `/api/dishes/{id}/recipe/steps/order` | ✅ | ✅ | Dishes |
+| POST | `/api/dishes/{id}/recipe/ingredients/catalog` | ✅ | ✅ | Dishes |
+| POST | `/api/dishes/{id}/recipe/ingredients/freeform` | ✅ | ✅ | Dishes |
+| PUT | `/api/dishes/{id}/recipe/ingredients/{recipeIngredientId}` | ✅ | ✅ | Dishes |
+| DELETE | `/api/dishes/{id}/recipe/ingredients/{recipeIngredientId}` | ✅ | ✅ | Dishes |
+| PUT | `/api/dishes/{id}/recipe/ingredients/order` | ✅ | ✅ | Dishes |
+| PUT | `/api/dishes/{id}/categories` | ✅ | ✅ | Dishes |
+| PUT | `/api/dishes/{id}/tags` | ✅ | ✅ | Dishes |
+| PATCH | `/api/dishes/{id}/diet-labels` | ✅ | ✅ | Dishes |
+| PATCH | `/api/dishes/{id}/history` | ✅ | ✅ | Dishes |
+| PATCH | `/api/dishes/{id}/main-image` | ✅ | ✅ | Dishes |
+| GET | `/api/categories/tree` | ❌ | ✅ | Dishes |
+| GET | `/api/categories/{id}` | ❌ | ✅ | Dishes |
+| GET | `/api/categories/by-slug/{slug}` | ❌ | ✅ | Dishes |
+| POST | `/api/categories` | Admin | ✅ | Dishes |
+| PUT | `/api/categories/{id}` | Admin | ✅ | Dishes |
+| DELETE | `/api/categories/{id}` | Admin | ✅ | Dishes |
+| PUT | `/api/categories/{id}/move` | Admin | ✅ | Dishes |
+| POST | `/api/categories/{id}/regenerate-slug` | Admin | ✅ | Dishes |
+| GET | `/api/tags/search` | ❌ | ✅ | Dishes |
+| GET | `/api/tags/popular` | ❌ | ✅ | Dishes |
+| POST | `/api/tags/{id}/verify` | Admin | ✅ | Dishes |
+| DELETE | `/api/tags/{id}` | Admin | ✅ | Dishes |
+| GET | `/api/ingredients/search` | ❌ | ✅ | Dishes |
+| GET | `/api/ingredients/{id}` | ❌ | ✅ | Dishes |
+| POST | `/api/ingredients` | Admin | ✅ | Dishes |
+| PUT | `/api/ingredients/{id}` | Admin | ✅ | Dishes |
+| POST | `/api/ingredients/{id}/deactivate` | Admin | ✅ | Dishes |
+| GET | `/api/measure-units` | ❌ | ✅ | Dishes |
+| POST | `/api/media/upload` | ✅ | ✅ | Media |
+| GET | `/api/media/{id}` | ❌ | ✅ | Media |
+| GET | `/api/media/{id}/thumbnail` | ❌ | ✅ | Media |
+| GET | `/api/media/{id}/metadata` | ❌ | ✅ | Media |
+| DELETE | `/api/media/{id}` | ✅ | ✅ | Media |
+| POST | `/api/media/system/upload` | Admin | ✅ | Media |
+| DELETE | `/api/media/admin/{id}` | Admin | ✅ | Media |
+| GET | `/api/media/admin/users/{userId}/files` | Admin | ✅ | Media |
+| GET | `/api/subscriptions/plans` | ❌ | ⏳ | Subscriptions |
+| POST | `/api/subscriptions/subscribe` | ✅ | ⏳ | Subscriptions |
 
 ---
 
