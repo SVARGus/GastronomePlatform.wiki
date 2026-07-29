@@ -716,10 +716,11 @@ X-Correlation-ID: <uuid>
 | Метод | Путь | Авторизация | UC | Описание |
 |-------|------|:-----------:|:--:|---------|
 | POST | `/api/user-subscriptions` | ✅ | UC-SUB-020 | Оформить подписку по выбранному офферу |
+| GET | `/api/user-subscriptions/my` | ✅ | UC-SUB-026 | Все подписки текущего пользователя (для личного кабинета) |
 | GET | `/api/user-subscriptions/{id}` | ✅ | UC-SUB-021 | Карточка своей подписки (Owner или Admin) |
 | POST | `/api/user-subscriptions/{id}/cancel` | ✅ | UC-SUB-022 | Отменить автопродление |
 
-Идентификатор пользователя берётся из JWT — передать чужой нельзя.
+Идентификатор пользователя берётся из JWT — передать чужой нельзя. Список `/my` возвращает подписки от новых к старым; «текущую» клиент выбирает по статусу и границе оплаченного периода, остальные записи — история.
 
 **Отмена не прекращает доступ немедленно:** подписка переходит в статус `Canceled`, но услуги продолжают действовать до конца оплаченного периода. По его окончании фоновый сборщик переводит подписку в `Expired`.
 
@@ -821,6 +822,7 @@ X-Correlation-ID: <uuid>
 | PUT | `/api/subscription-plans/{planId}/grants` | Admin | ✅ | Subscriptions |
 | POST | `/api/subscription-plans/{planId}/prices` | Admin | ✅ | Subscriptions |
 | POST | `/api/user-subscriptions` | ✅ | ✅ | Subscriptions |
+| GET | `/api/user-subscriptions/my` | ✅ | ✅ | Subscriptions |
 | GET | `/api/user-subscriptions/{id}` | ✅ | ✅ | Subscriptions |
 | POST | `/api/user-subscriptions/{id}/cancel` | ✅ | ✅ | Subscriptions |
 
